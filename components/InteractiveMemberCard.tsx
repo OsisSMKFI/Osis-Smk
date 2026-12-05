@@ -380,7 +380,7 @@ const MemberDetailModal: React.FC<{
                         </div>
                         <div>
                           <p className="text-xs text-gray-400 dark:text-gray-500 font-medium">Periode</p>
-                          <p className="font-bold text-gray-900 dark:text-white">2024-2025</p>
+                          <p className="font-bold text-gray-900 dark:text-white">2025-2026</p>
                         </div>
                       </motion.div>
                       
