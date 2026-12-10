@@ -1,12 +1,14 @@
 "use client";
 import { useState } from "react";
 import { signIn } from "next-auth/react";
+import Link from "next/link";
 import { FiEye, FiEyeOff } from "react-icons/fi";
 import { MdErrorOutline } from "react-icons/md";
 
 export default function AdminLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [alias, setAlias] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -41,7 +43,7 @@ export default function AdminLoginPage() {
       
       // Jika pre-check berhasil, lanjutkan dengan NextAuth signIn
       console.log('[Login] Calling signIn with credentials...');
-      const res = await signIn("credentials", { redirect: false, email, password, callbackUrl: "/admin" });
+      const res = await signIn("credentials", { redirect: false, email, password, alias, callbackUrl: "/admin" });
       console.log('[Login] signIn response:', { ok: res?.ok, error: res?.error, status: res?.status, url: res?.url });
 
       if (res?.error) {
@@ -123,7 +125,14 @@ export default function AdminLoginPage() {
             </div>
             <p className="text-xs font-medium text-[var(--text-muted)]">Masuk untuk mengelola konten & sistem</p>
             <p className="text-[10px] text-[var(--text-muted)] mt-1 opacity-70">
-              osissmktest.biezz.my.id - SMK Informatika 2 Fithrah Insani
+              osissmkfi.biezz.my.id - SMK Informatika 2 Fithrah Insani
+            </p>
+            <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
+              Pendaftaran dan penggunaan akun mengikuti{' '}
+              <Link href="/kebijakan-privasi" className="font-semibold text-[var(--accent-emphasis)] underline underline-offset-2">
+                Kebijakan Privasi dan Cookie
+              </Link>
+              . Persetujuan diminta saat membuat akun.
             </p>
           </div>
           <form onSubmit={handleSubmit} className="space-y-5" aria-label="Form Login Admin" data-form-type="login" suppressHydrationWarning>
@@ -141,6 +150,10 @@ export default function AdminLoginPage() {
                 aria-required="true"
                 suppressHydrationWarning
               />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wide mb-1 text-[var(--text-secondary)]" htmlFor="session-alias">Alias perangkat/sesi <span className="font-normal normal-case">(wajib untuk akun universal)</span></label>
+              <input id="session-alias" type="text" autoComplete="off" maxLength={80} minLength={2} value={alias} onChange={e => setAlias(e.target.value)} className={inputBase} placeholder="Contoh: Piket pagi - HP Raka" />
             </div>
             <div>
               <label className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide mb-1 text-[var(--text-secondary)]" htmlFor="password">
@@ -187,9 +200,9 @@ export default function AdminLoginPage() {
               <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition" style={{background:"var(--button-bg-hover)"}} />
             </button>
             <div className="flex flex-wrap justify-between items-center text-xs mt-1 gap-2">
-              <a href="/admin/forgot-password" className="text-[var(--accent-emphasis)] hover:underline font-medium">Lupa password?</a>
-              <a href="/register" className="text-green-600 dark:text-green-400 hover:underline font-medium">Daftar Akun Baru</a>
-              <a href="/" className="text-[var(--text-muted)] hover:underline">← Kembali</a>
+              <Link href="/admin/forgot-password" className="text-[var(--accent-emphasis)] hover:underline font-medium">Lupa password?</Link>
+              <Link href="/register" className="text-green-600 dark:text-green-400 hover:underline font-medium">Daftar Akun Baru</Link>
+              <Link href="/" className="text-[var(--text-muted)] hover:underline">← Kembali</Link>
             </div>
             {error && (
               <div className="mt-2 space-y-2 text-[10px] text-[var(--text-muted)]">
@@ -214,7 +227,7 @@ export default function AdminLoginPage() {
         </div>
         <p className="text-center mt-6 text-[10px] tracking-wide text-[var(--text-muted)]">
           © {new Date().getFullYear()} OSIS SMK Informatika 2 Fithrah Insani<br/>
-          <span className="opacity-60">Website Resmi - osissmktest.biezz.my.id</span>
+          <span className="opacity-60">Website Resmi - osissmkfi.biezz.my.id</span>
         </p>
       </div>
     </div>

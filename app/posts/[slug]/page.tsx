@@ -1,19 +1,10 @@
 import { Metadata } from 'next';
-import { createClient } from '@supabase/supabase-js';
 import { generatePageMetadata } from '@/lib/metadata-helper';
 import PostDetailClient from './PostDetailClient';
+import { supabaseAdmin as supabase } from '@/lib/supabase/server';
 
-// Create Supabase client for server-side data fetching
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  }
-);
+// ISR: serve cached post for 60s to avoid DB hit on every request
+export const revalidate = 5;
 
 interface Post {
   id: string;
@@ -55,7 +46,7 @@ async function getPost(slug: string): Promise<Post | null> {
 
 // Generate dynamic metadata with Open Graph
 // OG IMAGE PROXY: Image served from /og/post/{slug} (our domain)
-// WhatsApp sees: osissmktest.biezz.my.id/og/post/xxx
+// WhatsApp sees: osissmkfi.biezz.my.id/og/post/xxx
 // NOT: supabase.co/xxx
 export async function generateMetadata({ 
   params 

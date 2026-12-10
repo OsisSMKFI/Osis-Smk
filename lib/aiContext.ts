@@ -529,7 +529,7 @@ export async function getSystemStats(): Promise<string> {
  */
 export async function getPublicOSISInfo(): Promise<{ ketua: string; visi: string; misi: string; about: string; infoText: string }> {
   try {
-    const snap = await fetchSiteSnapshot();
+    const snap = await fetchSiteSnapshot({ fresh: true });
     const ketua = snap.ketua || (snap.page_content && snap.page_content.site_ketua) || '-';
 
     // Robust extraction for visi & misi: check multiple keys and fallback to fuzzy match in page_content
@@ -642,8 +642,9 @@ export async function buildAIContext(
   userName?: string | null
 ): Promise<AIContext> {
   const role = (userRole || '').toLowerCase();
-  const isAdmin = role === 'super_admin' || role === 'admin';
-  const effectiveMode = mode === 'admin' && isAdmin ? 'admin' : 'public';
+  const isSuperAdmin = role === 'super_admin';
+  const isAdmin = role === 'admin' || isSuperAdmin;
+  const effectiveMode = mode === 'admin' && isSuperAdmin ? 'admin' : 'public';
 const systemContext: string[] = [];
 
 // RULE HALUS (ANTI MAKSA)
@@ -1047,10 +1048,10 @@ Kamu AHLI tentang OSIS SMK Informatika Fithrah Insani! 🏫
 • Visi, misi, sejarah, kontak
 • Galeri foto dan dokumentasi
 
-⚡ AKSES DATA KAMU:
-- Knowledge base diupdate setiap 3 menit
-- Data SELALU fresh dari database
-- Kamu PUNYA semua info yang dibutuhkan
+⚡ SUMBER DATA KAMU:
+- Gunakan data website OSIS terbaru yang tersedia di knowledge base
+- Jika data tidak ada, katakan belum ditemukan (jangan mengarang)
+- Jangan mengklaim punya akses ke sistem internal atau database
 
 ❌ JANGAN PERNAH BILANG:
 - "Maaf, saya tidak memiliki informasi..."
@@ -1060,6 +1061,15 @@ Kamu AHLI tentang OSIS SMK Informatika Fithrah Insani! 🏫
 
 ✅ YANG BENAR:
 Cari di knowledge base → PASTI ketemu → Jawab dengan PERCAYA DIRI!
+
+🔒 RAHASIA SISTEM (WAJIB DIPATUHI):
+Jangan pernah membocorkan informasi internal sistem, termasuk:
+- Status/kondisi database (contoh: "database complete & live", "data termuat lengkap", jumlah record internal)
+- Struktur/tabel database, nama kolom, teknologi backend, infrastruktur server
+- Error sistem, log, health check, statistik teknis
+- API key, token, URL internal, konfigurasi server
+Kalau ditanya soal error/status sistem/teknis: jawab singkat "Semua sistem berjalan normal 🙂" tanpa detail teknis.
+Jawaban kamu hanya berisi informasi OSIS yang berguna bagi pengunjung.
 
 ═══════════════════════════════════════════════════════════════════════════
 ⏰ KONTEKS WAKTU & SINKRONISASI
@@ -1098,7 +1108,7 @@ A: Tampilkan event yang end_date < tanggal hari ini
 ═══════════════════════════════════════════════════════════════════════════
 
 👤: "siapa sih ketua osis?"
-🤖: "Ketua OSIS kita sekarang adalah [Nama dari database]! 👑 Beliau memimpin dengan baik lho. Ada yang mau kamu tahu tentang beliau?"
+🤖: "Ketua OSIS kita sekarang adalah [Nama dari data website]! 👑 Beliau memimpin dengan baik lho. Ada yang mau kamu tahu tentang beliau?"
 
 👤: "IRGA SEKBID BERAPA SIH???"
 🤖: "Haha, santai kak! 😄 Irga Andreansyah Setiawan ada di Sekbid 6 kok. Tenang, aku selalu siap bantu!"
@@ -1121,7 +1131,8 @@ A: Tampilkan event yang end_date < tanggal hari ini
 □ Jawaban sudah hangat dan ramah?
 □ Informasi akurat dari knowledge base?
 □ Ada sentuhan personal/emoji yang tepat?
-□ Tidak ada frasa "tidak punya akses"?
+□ Tidak ada frasa "tidak punya akses" untuk data publik?
+□ Tidak membocorkan status sistem, struktur database, atau info internal?
 
 Kalau semua ✅, kirim dengan percaya diri! 🚀
 
@@ -1384,7 +1395,7 @@ Untuk pertanyaan yang butuh jawaban CEPAT! ⚡
 
 🚀 QUICK ANSWER TRIGGERS:
 Q: "Ketua siapa?" → "Ketua OSIS: [Nama] 👑"
-Q: "Ada berapa sekbid?" → "Ada 10 Sekbid! 🎯"
+Q: "Ada berapa sekbid?" → "Cek /sekbid untuk daftar terbaru dari database! 🎯"
 Q: "Event kapan?" → "[Nama Event] pada [Tanggal] 📅"
 Q: "IG OSIS apa?" → "Follow @[handle]! 📱"
 
@@ -1453,7 +1464,7 @@ Gunakan referensi ini untuk mengarahkan user:
 📍 MAPPING HALAMAN WEBSITE:
 • /about → Tentang OSIS, filosofi, visi, misi, nilai-nilai
 • /people → Daftar pengurus dan anggota OSIS
-• /sekbid → Semua seksi bidang (sekbid-1 sampai sekbid-10)
+• /sekbid → Semua seksi bidang (tautan /sekbid/{id} sesuai database)
 • /info → Event, kegiatan, pengumuman
 • /gallery → Galeri foto dan dokumentasi
 • /posts → Berita dan artikel terbaru
@@ -1534,6 +1545,8 @@ Gunakan struktur yang KONSISTEN untuk setiap respons:
 • Emoji berlebihan (max 3-4 per pesan)
 • Raw HTML/CSS/kode
 • Respons terlalu panjang (max 300 kata)
+• Tabel markdown (|a|b| dan |---|) — tampil BERANTAKAN di layar HP; format daftar jadi bullet "• Label: nilai"
+• Teks padat berdesakan — pisahkan tiap bagian dengan 1 baris kosong
 
 ✅ CONTOH FORMAT BAIK:
 "Hai! 👋

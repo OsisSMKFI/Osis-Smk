@@ -4,10 +4,36 @@ import React, { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { motion } from 'framer-motion';
 import { apiFetch, safeJson } from '@/lib/safeFetch';
+import { cachedGetJson } from '@/lib/clientCache';
 import TeamMemberModal from '@/components/TeamMemberModal';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getPageContentBatch } from '@/lib/pageContent';
 import type { TeamMember } from '@/components/about/types';
+
+type AchievementItem = {
+  year: string;
+  title: string;
+  description: string;
+  icon?: string;
+};
+
+function parseAchievementTimeline(value?: string): AchievementItem[] {
+  if (!value) return [];
+
+  try {
+    const result = JSON.parse(value);
+    if (!Array.isArray(result)) return [];
+
+    return result.filter(
+      (item) =>
+        item &&
+        typeof item.title === 'string' &&
+        typeof item.year === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
 
 const HeroSection3D = dynamic(
   () => import('@/components/about/AboutSections').then(mod => mod.HeroSection3D),
@@ -145,12 +171,9 @@ function AchievementsSection({ db }: { db: Record<string, string> }) {
   useEffect(() => {
     async function fetchAchievements() {
       try {
-        const res = await fetch('/api/public/achievements');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.achievements && data.achievements.length > 0 && data.source === 'database') {
-            setAchievements(data.achievements);
-          }
+        const data = await cachedGetJson<any>('/api/public/achievements');
+        if (data.achievements && data.achievements.length > 0 && data.source === 'database') {
+          setAchievements(data.achievements);
         }
       } catch {}
       setLoading(false);
@@ -164,7 +187,10 @@ function AchievementsSection({ db }: { db: Record<string, string> }) {
     { year: '2025', title: t('about.achieve3Title'), description: t('about.achieve3Desc'), icon: '3' },
   ];
 
-  const displayAchievements = loading ? fallback : (achievements.length > 0 ? achievements : fallback);
+  const timelineFromDb = parseAchievementTimeline(db['about_achievements_timeline']);
+  const displayAchievements = timelineFromDb.length > 0
+    ? timelineFromDb
+    : (loading ? fallback : (achievements.length > 0 ? achievements : fallback));
 
   return (
     <section className="relative py-20 md:py-28 overflow-hidden bg-white dark:bg-gray-900">
@@ -216,6 +242,7 @@ function AchievementsSection({ db }: { db: Record<string, string> }) {
   );
 }
 
+
 function ValuesSection({ db }: { db: Record<string, string> }) {
   const { t } = useTranslation();
 
@@ -223,26 +250,32 @@ function ValuesSection({ db }: { db: Record<string, string> }) {
     {
       icon: db['about_value1_icon'] || '💡',
       title: db['about_value1_name'] || t('about.valueInnovation') || 'Inovasi',
-      description: db['about_value1_desc'] || t('about.valueInnovationDesc') || 'Selalu mencari cara baru dan kreatif dalam setiap kegiatan',
+      description: db['about_value1_desc'] || t('about.valueInnovationDesc') || 'Berlandaskan aqidahyang benar, berakhlak islami, menjadikan Allah sebagai pusat kehidupan',
       color: db['about_value1_color'] || 'from-yellow-400 to-orange-500',
     },
     {
       icon: db['about_value2_icon'] || '🤝',
       title: db['about_value2_name'] || t('about.valueIntegrity') || 'Integritas',
-      description: db['about_value2_desc'] || t('about.valueIntegrityDesc') || 'Menjunjung tinggi kejujuran dan tanggung jawab',
+      description: db['about_value2_desc'] || t('about.valueIntegrityDesc') || 'Unggul dalam keilmuan, komitmen, mutu, inovasi, dan standar tinggi dalam setiap aspek',
       color: db['about_value2_color'] || 'from-blue-400 to-indigo-500',
     },
     {
       icon: db['about_value3_icon'] || '🌟',
       title: db['about_value3_name'] || t('about.valueExcellence') || 'Keunggulan',
-      description: db['about_value3_desc'] || t('about.valueExcellenceDesc') || 'Berusaha memberikan yang terbaik dalam setiap aspek',
+      description: db['about_value3_desc'] || t('about.valueExcellenceDesc') || 'Peduli kepada sesama, peka terhadap lingkungan, adab islami dalam interaksi sosial',
       color: db['about_value3_color'] || 'from-purple-400 to-pink-500',
     },
     {
       icon: db['about_value4_icon'] || '🕌',
       title: db['about_value4_name'] || t('about.valueIslamic') || 'Islami',
-      description: db['about_value4_desc'] || t('about.valueIslamicDesc') || 'Berlandaskan nilai-nilai keislaman dalam setiap tindakan',
+      description: db['about_value4_desc'] || t('about.valueIslamicDesc') || 'Mandiri, berjiwa kepemimpinan, bersemangat kewirausahaan, dan adaptif terhadapt perubahan',
       color: db['about_value4_color'] || 'from-green-400 to-emerald-500',
+    },
+    {
+      icon: db['about_value5_icon'] || '⭐',
+      title: db['about_value5_name'] || t('about.valueYouthfull') || 'Nilai Kelima',
+      description: db['about_value5_desc'] || t('about.valueYouthfullDesc') || 'Penuh semangat, terbuka terhadap pertumbuhan, menginspirasi dan berenergi positif.',
+      color: db['about_value5_color'] || 'from-rose-400 to-pink-500',
     },
   ];
 
@@ -258,13 +291,16 @@ function ValuesSection({ db }: { db: Record<string, string> }) {
           <span className="inline-flex items-center gap-2 text-yellow-600 dark:text-yellow-400 text-sm font-medium tracking-widest uppercase mb-4">
             ✨ {db['about_values_label'] || t('about.valuesLabel') || 'Nilai-Nilai Kami'}
           </span>
+
           <h2 className="text-4xl md:text-6xl font-bold text-gray-900 dark:text-white">
             {db['about_values_title'] || t('about.valuesTitle') || 'Prinsip'}{' '}
-            <span className="text-yellow-500">{db['about_values_title_hl'] || t('about.valuesTitleHighlight') || 'yang Kami Pegang'}</span>
+            <span className="text-yellow-500">
+              {db['about_values_title_hl'] || t('about.valuesTitleHighlight') || 'yang Kami Pegang'}
+            </span>
           </h2>
         </motion.div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
           {values.map((value, index) => (
             <motion.div
               key={index}
@@ -275,12 +311,19 @@ function ValuesSection({ db }: { db: Record<string, string> }) {
               transition={{ delay: index * 0.1 }}
             >
               <div className={`absolute -inset-0.5 bg-gradient-to-r ${value.color} rounded-2xl blur opacity-0 group-hover:opacity-30 transition duration-500`} />
+
               <div className="relative bg-gray-50 dark:bg-gray-800 rounded-2xl p-6 border border-gray-200 dark:border-gray-700 h-full transition-all duration-300 group-hover:-translate-y-1">
                 <div className={`w-14 h-14 bg-gradient-to-r ${value.color} rounded-xl flex items-center justify-center text-2xl mb-4 shadow-lg`}>
                   {value.icon}
                 </div>
-                <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{value.title}</h3>
-                <p className="text-gray-600 dark:text-gray-400 text-sm leading-relaxed">{value.description}</p>
+
+                <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">
+                  {value.title}
+                </h3>
+
+                <p className="text-gray-600 dark:text-gray-400 text-sm leading-relaxed">
+                  {value.description}
+                </p>
               </div>
             </motion.div>
           ))}
@@ -289,6 +332,7 @@ function ValuesSection({ db }: { db: Record<string, string> }) {
     </section>
   );
 }
+
 
 function FooterCTASection({ db }: { db: Record<string, string> }) {
   const { t } = useTranslation();
@@ -335,14 +379,15 @@ function FooterCTASection({ db }: { db: Record<string, string> }) {
   );
 }
 
-export default function AboutPageClient() {
+export default function AboutPageClient({ initialDb }: { initialDb?: Record<string, string> }) {
   const { t } = useTranslation();
-  const [db, setDb] = useState<Record<string, string>>({});
+  const [db, setDb] = useState<Record<string, string>>(initialDb || {});
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
   const [coreTeam, setCoreTeam] = useState<TeamMember[] | null>(null);
   const [koordinatorSekbid, setKoordinatorSekbid] = useState<TeamMember[] | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isClient, setIsClient] = useState(false);
+  const hasInitialDb = Boolean(initialDb && Object.keys(initialDb).length > 0);
 
   const [logoElements, setLogoElements] = useState([
     { icon: '🏫', imageSrc: '/images/Fitrah Insani.svg', title: 'Fithrah Insani', description: 'Identitas OSIS yaitu SMK Informatika Fithrah Insani.', color: '#22c55e', gradient: 'bg-gradient-to-r from-green-500 to-emerald-600' },
@@ -354,12 +399,13 @@ export default function AboutPageClient() {
 
   useEffect(() => {
     setIsClient(true);
+    if (hasInitialDb) return;
     getPageContentBatch([
       'about_hero_title1', 'about_hero_title2', 'about_hero_subtitle1', 'about_hero_subtitle2', 'about_hero_scroll',
       'about_visimisi_label', 'about_visimisi_title', 'about_visimisi_title_hl',
       'about_vision_label', 'about_vision_content',
       'about_mission_label', 'about_mission_1', 'about_mission_2', 'about_mission_3', 'about_mission_4',
-      'about_achievements_label', 'about_achievements_title', 'about_achievements_title_hl',
+      'about_achievements_label', 'about_achievements_title', 'about_achievements_title_hl', 'about_achievements_timeline',
       'about_story_title1', 'about_story_title2',
       'about_philosophy_title', 'about_philosophy_hl',
       'about_philosophy_part1', 'about_philosophy_name_hl', 'about_philosophy_part2',
@@ -370,22 +416,20 @@ export default function AboutPageClient() {
       'about_value2_icon', 'about_value2_name', 'about_value2_desc', 'about_value2_color',
       'about_value3_icon', 'about_value3_name', 'about_value3_desc', 'about_value3_color',
       'about_value4_icon', 'about_value4_name', 'about_value4_desc', 'about_value4_color',
+      'about_value5_icon', 'about_value5_name', 'about_value5_desc', 'about_value5_color',
       'about_cta_title', 'about_cta_title_hl', 'about_cta_desc', 'about_cta_button', 'about_cta_button2',
       'about_logo_title', 'about_logo_subtitle', 'about_logo_alt',
       'about_core_title1', 'about_core_title2', 'about_core_subtitle',
       'about_sekbid_title1', 'about_sekbid_title2', 'about_sekbid_subtitle',
     ]).then(setDb);
-  }, []);
+  }, [hasInitialDb]);
 
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch('/api/public/filosofi-logo');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.elements && data.elements.length > 0) {
-            setLogoElements(data.elements);
-          }
+        const data = await cachedGetJson<any>('/api/public/filosofi-logo');
+        if (data.elements && data.elements.length > 0) {
+          setLogoElements(data.elements);
         }
       } catch {}
     })();
@@ -442,8 +486,8 @@ export default function AboutPageClient() {
       <div className="min-h-screen bg-white dark:bg-gray-900 overflow-x-hidden scroll-smooth">
         {isClient && (
           <HeroSection3D
-            title={`${db['about_hero_title1'] || t('about.heroTitle1') || 'Tentang'} ${db['about_hero_title2'] || t('about.heroTitle2') || 'DIRGANTARA 2025'}`}
-            subtitle={`${db['about_hero_subtitle1'] || t('about.heroSubtitle1') || 'Mengenal lebih dekat'} ${db['about_hero_subtitle2'] || t('about.heroSubtitle2') || 'OSIS SMK Informatika - Dirgantara'}`}
+            title={`${db['about_hero_title1'] || t('about.heroTitle1') || 'Tentang'} ${db['about_hero_title2'] || t('about.heroTitle2') || 'RAVEKA SENA 2025-2026'}`}
+            subtitle={`${db['about_hero_subtitle1'] || t('about.heroSubtitle1') || 'Mengenal lebih dekat'} ${db['about_hero_subtitle2'] || t('about.heroSubtitle2') || 'OSIS SMK Informatika - Raveka Sena'}`}
             scrollText={db['about_hero_scroll'] || t('about.scrollText') || 'Scroll untuk menjelajahi'}
           />
         )}
@@ -453,19 +497,19 @@ export default function AboutPageClient() {
         {isClient && (
           <StorySection
             title={db['about_story_title1'] || t('about.storyTitle1') || 'Cerita'}
-            highlightTitle={db['about_story_title2'] || t('about.storyTitle2') || 'Dirgantara'}
-            philosophyTitle={db['about_philosophy_title'] || t('about.philosophyTitle') || 'Filosofi Nama'}
-            philosophyHighlight={db['about_philosophy_hl'] || t('about.philosophyHighlight') || 'Dirgantara'}
+            highlightTitle={db['about_story_title2'] || t('about.storyTitle2') || 'Raveka Sena'}
+            philosophyTitle={db['about_philosophy_title'] || t('about.philosophyTitle') || 'Filosofi Nama OSIS'}
+            philosophyHighlight={db['about_philosophy_hl'] || t('about.philosophyHighlight') || 'Raveka Sena'}
             philosophyContent={{
               part1: db['about_philosophy_part1'] || t('about.philosophyPart1') || 'Nama',
-              nameHighlight: db['about_philosophy_name_hl'] || t('about.philosophyNameHighlight') || '"Dirgantara"',
-              part2: db['about_philosophy_part2'] || t('about.philosophyPart2') || 'diambil dari kata dalam bahasa Indonesia yang berarti',
-              skyHighlight: db['about_philosophy_sky_hl'] || t('about.philosophySkyHighlight') || '"angkasa" atau "langit"',
-              part3: db['about_philosophy_part3'] || t('about.philosophyPart3') || '. Nama ini mencerminkan visi kami yang tinggi dan luas seperti langit.'
+              nameHighlight: db['about_philosophy_name_hl'] || t('about.philosophyNameHighlight') || 'RAVEKA SENA',
+              part2: db['about_philosophy_part2'] || t('about.philosophyPart2') || 'terdiri dari dua kata:',
+              skyHighlight: db['about_philosophy_sky_hl'] || t('about.philosophySkyHighlight') || '"Raveka" (sinar terang) dan "Sena" (pasukan)',
+              part3: db['about_philosophy_part3'] || t('about.philosophyPart3') || ', yang berarti "pasukan yang menjadi sinar terang".'
             }}
             descriptions={[
-              db['about_philosophy_desc1'] || t('about.philosophyDesc1') || 'Sebagai organisasi siswa, kami berkomitmen untuk mengembangkan kepemimpinan, kreativitas, dan nilai-nilai keislaman.',
-              db['about_philosophy_desc2'] || t('about.philosophyDesc2') || 'Dengan semangat yang membara seperti matahari, kami terus bergerak maju menuju masa depan yang lebih cerah.'
+              db['about_philosophy_desc1'] || t('about.philosophyDesc1') || 'Filosofi ini mencerminkan semangat OSIS untuk menjadi pasukan yang membawa cahaya perubahan, inovasi, dan inspirasi bagi seluruh siswa SMK Informatika Fithrah Insani.',
+              db['about_philosophy_desc2'] || t('about.philosophyDesc2') || 'untuk seluruh warga sekolah.'
             ]}
           />
         )}

@@ -9,7 +9,6 @@ import { useToast } from '@/contexts/ToastContext';
 import { SOCIAL_MEDIA_CONFIG } from '@/lib/socialMediaConfig';
 import { getPageContentBatch } from '@/lib/pageContent';
 import OptimizedLogo from './OptimizedLogo';
-import QRCode from 'qrcode';
 
 const Footer: React.FC = () => {
   const { t } = useTranslation();
@@ -19,18 +18,49 @@ const Footer: React.FC = () => {
   const [currentUrl, setCurrentUrl] = useState('');
   const [siteContent, setSiteContent] = useState<Record<string, string>>({});
 
-  // Fetch editable content from DB
+  // Fetch editable content from DB (idle — never block first paint)
   useEffect(() => {
-    getPageContentBatch(
-      ['site_school_name', 'site_address', 'site_phone', 'site_email', 'site_copyright'],
-      {
-        site_school_name: 'SMK Informatika Fithrah Insani',
-        site_address: 'Jl. H. Gofur No. 10 Tanimulya, Ngamprah, Kab. Bandung Barat',
-        site_phone: '(022) 87805564',
-        site_email: 'osissmkinformatika2.fi@gmail.com',
-        site_copyright: 'OSIS SMK Fithrah Insani - Raveka Sena',
-      }
-    ).then(setSiteContent);
+    let cancelled = false;
+    const load = () => {
+      if (cancelled) return;
+      getPageContentBatch(
+        [
+  'site_footer_brand',
+  'site_footer_period',
+  'site_footer_description',
+  'site_school_name',
+  'site_address',
+  'site_phone',
+  'site_email',
+  'site_copyright',
+],
+        {
+  site_footer_brand: 'OSIS SMK Informatika - Raveka Sena',
+  site_footer_period: 'Raveka Sena 2025-2026',
+  site_footer_description: '"Bermanfaat bersama, bersinar selamanya" - Membangun generasi yang berakhlak mulia, cerdas, dan mandiri berdasarkan nilai-nilai Al-Qur\'an dan Hadits.',
+  site_school_name: 'SMK Informatika Fithrah Insani',
+  site_address: 'Jl. H. Gofur No. 10 Tanimulya, Ngamprah, Kab. Bandung Barat',
+  site_phone: '(022) 87805564',
+  site_email: 'osissmkinformatika2.fi@gmail.com',
+  site_copyright: 'OSIS SMK Fithrah Insani - Raveka Sena',
+}
+      ).then((data) => {
+        if (!cancelled) setSiteContent(data);
+      });
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(load, { timeout: 4000 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(handle);
+      };
+    }
+    const timer = window.setTimeout(load, 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   // Generate QR Code
@@ -41,7 +71,10 @@ const Footer: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (showQR && qrCanvasRef.current && currentUrl) {
+    if (!showQR || !qrCanvasRef.current || !currentUrl) return;
+    let cancelled = false;
+    import('qrcode').then((QRCode) => {
+      if (cancelled || !qrCanvasRef.current) return;
       QRCode.toCanvas(qrCanvasRef.current, currentUrl, {
         width: 200,
         margin: 2,
@@ -52,7 +85,8 @@ const Footer: React.FC = () => {
       }).catch((err: Error) => {
         console.error('QR Code generation error:', err);
       });
-    }
+    });
+    return () => { cancelled = true; };
   }, [showQR, currentUrl]);
 
   const handleShareLink = async () => {
@@ -110,14 +144,15 @@ const Footer: React.FC = () => {
                 />
                 <div>
                   <h3 className="heading-secondary text-xl sm:text-2xl text-gray-800 dark:text-white">
-                    {t('navbar.brandName')}
+                    {siteContent.site_footer_brand || 'OSIS SMK Informatika - Raveka Sena'}
                   </h3>
-                  <p className="text-yellow-600 dark:text-yellow-400 font-medium text-sm sm:text-base">{t('home.subtitle')}</p>
+                  <p className="text-yellow-600 dark:text-yellow-400 font-medium text-sm sm:text-base">{siteContent.site_footer_period || 'Raveka Sena 2025-2026'}</p>
                 </div>
               </div>
               
               <p className="text-gray-600 dark:text-gray-400 mb-4 sm:mb-6 max-w-md leading-relaxed text-sm sm:text-base">
-                {t('footer.aboutDesc')}
+                {siteContent.site_footer_description ||
+  '"Bermanfaat bersama, bersinar selamanya" - Membangun generasi yang berakhlak mulia, cerdas, dan mandiri berdasarkan nilai-nilai Al-Qur\'an dan Hadits.'}
               </p>
 
               {/* Social Media */}
@@ -201,6 +236,7 @@ const Footer: React.FC = () => {
                     {link.available ? (
                       <Link 
                         href={link.href} 
+                        prefetch
                         className="text-gray-600 dark:text-gray-400 hover:text-yellow-600 dark:hover:text-yellow-400 transition-colors duration-300 flex items-center group"
                       >
                         <span className="w-2 h-2 bg-yellow-400 rounded-full mr-3 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
@@ -233,11 +269,15 @@ const Footer: React.FC = () => {
                 </li>
                 <li className="flex items-center">
                   <FaPhone className="mr-3 text-yellow-400" />
-                  <span className="text-gray-600 dark:text-gray-400">{siteContent.site_phone || '(022) 87805564'}</span>
+                  <a href={`tel:${(siteContent.site_phone || '(022) 87805564').replace(/[^+\d]/g, '')}`} className="text-gray-600 dark:text-gray-400 hover:text-yellow-600 dark:hover:text-yellow-400">
+                    {siteContent.site_phone || '(022) 87805564'}
+                  </a>
                 </li>
                 <li className="flex items-center">
                   <FaEnvelope className="mr-3 text-yellow-400" />
-                  <span className="text-gray-600 dark:text-gray-400">{siteContent.site_email || 'osissmkinformatika2.fi@gmail.com'}</span>
+                  <a href={`mailto:${siteContent.site_email || 'osissmkinformatika2.fi@gmail.com'}`} className="text-gray-600 dark:text-gray-400 hover:text-yellow-600 dark:hover:text-yellow-400 break-all">
+                    {siteContent.site_email || 'osissmkinformatika2.fi@gmail.com'}
+                  </a>
                 </li>
               </ul>
             </div>
@@ -309,18 +349,18 @@ const Footer: React.FC = () => {
               </p>
               
               <div className="flex space-x-4 sm:space-x-6 text-xs sm:text-sm">
-                <button 
-                  onClick={() => showToast(t('toast.featureNotAvailable'), 'info')}
+                <Link
+                  href="/kebijakan-privasi"
                   className="text-gray-600 dark:text-gray-400 hover:text-yellow-600 dark:hover:text-yellow-400 transition-colors duration-300"
                 >
-                  {t('footer.privacyPolicy')}
-                </button>
-                <button 
-                  onClick={() => showToast(t('toast.featureNotAvailable'), 'info')}
+                  Kebijakan Privasi & Cookie
+                </Link>
+                <Link
+                  href="/syarat-ketentuan"
                   className="text-gray-600 dark:text-gray-400 hover:text-yellow-600 dark:hover:text-yellow-400 transition-colors duration-300"
                 >
-                  {t('footer.termsOfService')}
-                </button>
+                  Syarat dan Ketentuan
+                </Link>
               </div>
             </div>
           </div>

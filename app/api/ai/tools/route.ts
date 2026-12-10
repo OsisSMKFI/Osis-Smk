@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { auth } from '@/lib/auth';
+import { fetchUserRole } from '@/lib/supabase/server';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { exec } from 'child_process';
@@ -22,6 +24,15 @@ const execAsync = promisify(exec);
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const WORKSPACE_ROOT = process.cwd();
+
+function resolveWorkspacePath(filePath: string): string {
+    const resolved = path.resolve(WORKSPACE_ROOT, filePath);
+    const relative = path.relative(WORKSPACE_ROOT, resolved);
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new Error('Invalid path: outside workspace');
+    }
+    return resolved;
+}
 
 // Security: Allowed file extensions for reading/writing
 const ALLOWED_EXTENSIONS = [
@@ -88,12 +99,7 @@ async function readFile(filePath: string, startLine?: number, endLine?: number):
     totalLines: number;
     language: string;
 }> {
-    const fullPath = path.join(WORKSPACE_ROOT, filePath);
-    
-    // Security check
-    if (!fullPath.startsWith(WORKSPACE_ROOT)) {
-        throw new Error('Invalid path: outside workspace');
-    }
+    const fullPath = resolveWorkspacePath(filePath);
     
     const ext = path.extname(filePath);
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
@@ -208,11 +214,7 @@ interface DirEntry {
 }
 
 async function listDir(dirPath: string): Promise<DirEntry[]> {
-    const fullPath = path.join(WORKSPACE_ROOT, dirPath);
-    
-    if (!fullPath.startsWith(WORKSPACE_ROOT)) {
-        throw new Error('Invalid path');
-    }
+    const fullPath = resolveWorkspacePath(dirPath);
     
     const entries = await fs.readdir(fullPath, { withFileTypes: true });
     const results: DirEntry[] = [];
@@ -265,11 +267,9 @@ async function writeFile(filePath: string, content: string, options: {
         };
     }
     
-    const fullPath = path.join(WORKSPACE_ROOT, filePath);
-    
-    if (!fullPath.startsWith(WORKSPACE_ROOT)) {
-        return { success: false, message: 'Invalid path' };
-    }
+    let fullPath: string;
+    try { fullPath = resolveWorkspacePath(filePath); }
+    catch { return { success: false, message: 'Invalid path' }; }
     
     const ext = path.extname(filePath);
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
@@ -472,6 +472,18 @@ async function getDatabaseContext(table: string, query?: string): Promise<any[]>
 // ═══════════════════════════════════════════════════════════════════════════════
 export async function POST(request: NextRequest) {
     try {
+        const serverSecret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+        const internalAgentToken = request.headers.get('x-internal-agent-token');
+        const trustedAgentCall = !!serverSecret && internalAgentToken === serverSecret;
+        const session = await auth();
+        if (!trustedAgentCall && !session?.user?.id) {
+            return NextResponse.json({ error: 'Login diperlukan' }, { status: 401 });
+        }
+        const role = session?.user?.id ? await fetchUserRole(session.user.id) : null;
+        if (!trustedAgentCall && role !== 'super_admin') {
+            return NextResponse.json({ error: 'Akses super admin diperlukan' }, { status: 403 });
+        }
+
         const body = await request.json();
         const { tool, params } = body;
         
@@ -545,6 +557,13 @@ export async function POST(request: NextRequest) {
 
 // Health check
 export async function GET() {
+    const session = await auth();
+    if (!session?.user?.id) {
+        return NextResponse.json({ error: 'Login diperlukan' }, { status: 401 });
+    }
+    if (await fetchUserRole(session.user.id) !== 'super_admin') {
+        return NextResponse.json({ error: 'Akses super admin diperlukan' }, { status: 403 });
+    }
     return NextResponse.json({
         status: 'ok',
         version: '1.0',

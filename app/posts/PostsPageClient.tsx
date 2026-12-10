@@ -22,18 +22,26 @@ interface Post {
   views: number;
 }
 
-export default function PostsPageClient() {
+interface PostsPageClientProps {
+  initialPosts?: Post[];
+}
+
+export default function PostsPageClient({ initialPosts = [] }: PostsPageClientProps = {}) {
   const { t } = useTranslation();
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [posts, setPosts] = useState<Post[]>(initialPosts);
+  const [loading, setLoading] = useState(initialPosts.length === 0);
   const [filter, setFilter] = useState<'all' | 'featured'>('all');
 
   useEffect(() => {
+    if (initialPosts.length > 0 && filter === 'all') {
+      setLoading(false);
+      return;
+    }
     const fetchPosts = async () => {
       try {
         const url = filter === 'featured' 
-          ? '/api/posts?featured=true&limit=100'
-          : '/api/posts?limit=100';
+          ? '/api/posts?featured=true&limit=24'
+          : '/api/posts?limit=24';
         const response = await apiFetch(url);
         if (response.ok) {
           const data = await safeJson(response, { url, method: 'GET' });
@@ -47,7 +55,7 @@ export default function PostsPageClient() {
     };
 
     fetchPosts();
-  }, [filter]);
+  }, [filter, initialPosts.length]);
 
   if (loading) {
     return (
@@ -201,6 +209,7 @@ export default function PostsPageClient() {
                       initialLikes={0}
                       initialComments={0}
                       isLiked={false}
+                      mode="list"
                     />
                   </div>
                 </div>

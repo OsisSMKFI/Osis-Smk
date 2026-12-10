@@ -77,7 +77,9 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
-    const isVideo = file.type.startsWith('video/');
+    const isVideo =
+      file.type.startsWith('video/') ||
+      /\.(mp4|webm|mov|m4v|ogg|avi|mkv)$/i.test(file.name);
 
     const timestamp = Date.now();
     const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_');
@@ -87,7 +89,10 @@ export async function POST(request: NextRequest) {
     const fileBuffer = Buffer.from(arrayBuffer);
 
     // Upload to Supabase — ensure bucket supports the file's MIME type
-    const targetBuckets = isVideo ? ['media', bucket] : [bucket];
+    // Video: coba semua bucket yang memungkinkan (media, target, gallery)
+    const targetBuckets = isVideo
+      ? Array.from(new Set(['media', bucket, 'gallery']))
+      : [bucket];
 
     let uploadError: any = null;
     let uploadData: any = null;
@@ -127,10 +132,48 @@ export async function POST(request: NextRequest) {
       break;
     }
 
-    // If all Supabase attempts failed
+    // Semua percobaan Supabase gagal
     if (uploadError) {
       const errMsg = uploadError?.message || 'Upload failed';
       console.error('[Upload] Supabase upload error:', errMsg);
+
+      // Video WAJIB tersimpan di Supabase Storage — jangan pernah jatuh ke
+      // Vercel Blob (kuota Blob hanya 1GB, Supabase 100GB).
+      if (isVideo) {
+        return NextResponse.json({
+          error: `Video gagal disimpan di Supabase Storage: ${errMsg}. Coba lagi atau periksa storage Supabase.`,
+        }, { status: 500 });
+      }
+
+      // Non-video kecil: fallback Vercel Blob agar upload tidak gagal diam-diam.
+      // Batas 5MB — supaya kuota Blob 1GB tidak cepat terpakai file besar.
+      const BLOB_FALLBACK_MAX = 5 * 1024 * 1024;
+      if (file.size <= BLOB_FALLBACK_MAX && process.env.BLOB_READ_WRITE_TOKEN) {
+        try {
+          const { uploadFile } = await import('@/lib/vercel/blob');
+          const blobResult = await uploadFile(filePath, fileBuffer, {
+            access: 'public',
+            contentType: file.type || 'application/octet-stream',
+          });
+          console.log('[Upload] Fell back to Vercel Blob:', blobResult.url);
+          return NextResponse.json({
+            success: true,
+            url: blobResult.url,
+            publicUrl: blobResult.url,
+            signedUrl: blobResult.url,
+            path: blobResult.pathname,
+            storage: 'vercel-blob',
+            data: {
+              path: blobResult.pathname,
+              publicUrl: blobResult.url,
+              signedUrl: blobResult.url,
+              url: blobResult.url,
+            },
+          });
+        } catch (blobError: any) {
+          console.error('[Upload] Vercel Blob fallback failed:', blobError?.message);
+        }
+      }
       return NextResponse.json({ error: errMsg }, { status: 500 });
     }
 

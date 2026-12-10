@@ -3,7 +3,10 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-if (!serviceRoleKey) {
+// Hanya warning di server. Kalau module ini tidak sengaja ter-bundle ke
+// client, `process.env.SUPABASE_SERVICE_ROLE_KEY` (non-public) selalu
+// kosong di browser — jangan spam console dengan CRITICAL palsu.
+if (!serviceRoleKey && typeof window === 'undefined') {
   console.error('CRITICAL: SUPABASE_SERVICE_ROLE_KEY is missing. Server-side admin operations will fail.');
 }
 // Do not log secrets. Avoid printing SUPABASE_SERVICE_ROLE_KEY even in development.
@@ -21,6 +24,11 @@ function getSupabaseAdmin(): SupabaseClient {
     }
     adminClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        // Prevent indefinite hang when network to Supabase stalls
+        fetch: (url: RequestInfo | URL, init?: RequestInit) =>
+          fetch(url, { ...init, signal: AbortSignal.timeout(8000) }),
+      },
     });
     // Provide a safe fallback for `rpc` in environments where the client
     // doesn't expose it (some test mocks or lightweight Supabase clients).

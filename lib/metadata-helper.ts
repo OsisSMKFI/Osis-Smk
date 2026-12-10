@@ -20,7 +20,7 @@ import { Metadata } from 'next';
 // - Pure HTTP image response
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://osissmktest.biezz.my.id';
+export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://osissmkfi.biezz.my.id';
 export const DEFAULT_TITLE = 'OSIS SMK Informatika 2 Fithrah Insani';
 export const DEFAULT_DESCRIPTION = 'Website Resmi OSIS SMK Informatika 2 Fithrah Insani - Organisasi Siswa Intra Sekolah yang aktif dalam kegiatan keislaman, kepemimpinan, dan kreativitas siswa.';
 
@@ -32,7 +32,8 @@ export const DEFAULT_DESCRIPTION = 'Website Resmi OSIS SMK Informatika 2 Fithrah
 // v5: Added Sharp compression to reduce image size for WhatsApp (<300KB)
 // v6: Fixed logo path to logo-2.png
 // v7: Changed fit:cover to fit:contain to prevent cropping on all platforms
-const OG_VERSION = 7;
+// v8: Fixed og/gallery proxy (foto item kini terkirim, bukan selalu logo)
+const OG_VERSION = 8;
 
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/og/default?v=${OG_VERSION}`;
 export const FALLBACK_OG_IMAGE = `${SITE_URL}/og/default?v=${OG_VERSION}`;
@@ -73,6 +74,15 @@ export function getAnnouncementOGImage(id: string): string {
 }
 
 /**
+ * Get proxied OG image URL for a gallery item
+ * Image is served from our domain, proxying the Supabase image
+ * Falls back to default logo if item has no image (e.g. video without poster)
+ */
+export function getGalleryOGImage(id: string): string {
+    return `${SITE_URL}/og/gallery/${id}?v=${OG_VERSION}`;
+}
+
+/**
  * Get safe OG image URL
  * Uses proxy URLs for dynamic content, default for static pages
  */
@@ -81,6 +91,7 @@ export function getSafeOGImage(options: {
     sekbidId?: number;
     eventId?: string;
     announcementId?: string;
+    galleryId?: string;
     staticImage?: string;
 }): string {
     // 1. Post-specific (proxied)
@@ -102,8 +113,13 @@ export function getSafeOGImage(options: {
     if (options.announcementId) {
         return getAnnouncementOGImage(options.announcementId);
     }
+
+    // 5. Gallery item-specific (proxied with fallback)
+    if (options.galleryId) {
+        return getGalleryOGImage(options.galleryId);
+    }
     
-    // 5. Static local image
+    // 6. Static local image
     if (options.staticImage) {
         if (options.staticImage.startsWith('http')) {
             return options.staticImage;
@@ -111,7 +127,7 @@ export function getSafeOGImage(options: {
         return `${SITE_URL}${options.staticImage.startsWith('/') ? '' : '/'}${options.staticImage}`;
     }
     
-    // 6. Default (proxied)
+    // 7. Default (proxied)
     return DEFAULT_OG_IMAGE;
 }
 
@@ -131,6 +147,8 @@ interface MetadataParams {
     sekbidId?: number;        // For sekbid-specific OG image proxy
     eventId?: string;         // For event-specific OG image proxy
     announcementId?: string;  // For announcement-specific OG image proxy
+    galleryId?: string;       // For gallery item-specific OG image proxy
+    videoUrl?: string;        // og:video (Discord & co. can play inline)
 }
 
 /**
@@ -143,7 +161,7 @@ interface MetadataParams {
  * - Announcement: /og/announcement/{id} (fallback to logo)
  * - Static pages: /og/default (serves logo)
  * 
- * WhatsApp sees: osissmktest.biezz.my.id/og/...
+ * WhatsApp sees: osissmkfi.biezz.my.id/og/...
  * WhatsApp doesn't see: supabase.co/...
  */
 export function generatePageMetadata(params: MetadataParams): Metadata {
@@ -158,6 +176,7 @@ export function generatePageMetadata(params: MetadataParams): Metadata {
         sekbidId: params.sekbidId,
         eventId: params.eventId,
         announcementId: params.announcementId,
+        galleryId: params.galleryId,
         staticImage: params.image || undefined,
     });
     
@@ -187,6 +206,14 @@ export function generatePageMetadata(params: MetadataParams): Metadata {
                     type: 'image/jpeg',
                 }
             ],
+            ...(params.videoUrl && {
+                videos: [
+                    {
+                        url: params.videoUrl,
+                        type: 'video/mp4',
+                    },
+                ],
+            }),
             ...(type === 'article' && {
                 publishedTime: params.publishedTime,
                 modifiedTime: params.modifiedTime,

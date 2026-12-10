@@ -36,10 +36,14 @@
 
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { fetchSiteSnapshot } from '@/lib/aiSiteFetcher';
+import { DEFAULT_FILOSOFI } from '@/lib/filosofiLogo';
+import { PUBLIC_CONTENT_DEFAULTS, buildDefaultPhilosophyKalimat } from '@/lib/publicContentDefaults';
 
 // In-memory knowledge base (auto-refreshed every 60 seconds for fresher data)
 let knowledgeBase: string | null = null;
 let lastUpdate: number = 0;
+let knowledgeBasePublic: string | null = null;
+let lastUpdatePublic: number = 0;
 const UPDATE_INTERVAL = 60 * 1000; // 60 seconds for responsive updates
 
 /**
@@ -114,8 +118,10 @@ function categorizeEventByDate(
 
 /**
  * Build comprehensive knowledge base from all database tables
+ * publicOnly=true → tanpa bagian teknis admin (commands, schema, system ops)
  */
-async function buildKnowledgeBase(): Promise<string> {
+async function buildKnowledgeBase(opts?: { publicOnly?: boolean; fresh?: boolean }): Promise<string> {
+  const publicOnly = !!opts?.publicOnly;
   const kb: string[] = [];
   const temporal = getTemporalContext();
   
@@ -123,13 +129,13 @@ async function buildKnowledgeBase(): Promise<string> {
   kb.push('║     🤖 AI KNOWLEDGE BASE - OSIS SMK INFORMATIKA FITHRAH INSANI            ║');
   kb.push('╠════════════════════════════════════════════════════════════════════════════╣');
   kb.push(`║  🕐 Data diperbarui: ${temporal.currentTime}                        ║`);
-  kb.push('║  📊 Status: COMPLETE DATABASE ACCESS - All data available                 ║');
+  kb.push('║  📊 Pengetahuan: informasi OSIS terbaru (hanya data publik)           ║');
   kb.push('╚════════════════════════════════════════════════════════════════════════════╝');
   kb.push('');
 
   try {
     // 1. Get site snapshot (cached 30s)
-    const snap = await fetchSiteSnapshot();
+    const snap = await fetchSiteSnapshot({ fresh: opts?.fresh });
     
     // 2. TEMPORAL CONTEXT - Critical for time-based queries
     kb.push('═══════════════════════════════════════════════════════════════════');
@@ -510,6 +516,7 @@ async function buildKnowledgeBase(): Promise<string> {
     const { data: events } = await supabaseAdmin
       .from('events')
       .select('*')
+      .neq('status', 'cancelled')
       .order('event_date', { ascending: false })
       .limit(100);
     
@@ -611,9 +618,76 @@ async function buildKnowledgeBase(): Promise<string> {
     kb.push(`🏫 Organisasi: OSIS SMK Informatika Fithrah Insani`);
     kb.push(`👑 Ketua OSIS: ${snap.ketua || '-'}`);
     if (snap.page_content) {
-      if (snap.page_content.site_visi) kb.push(`\n🌟 VISI:\n${snap.page_content.site_visi}`);
-      if (snap.page_content.site_misi) kb.push(`\n🎯 MISI:\n${snap.page_content.site_misi}`);
-      if (snap.page_content.site_about) kb.push(`\nℹ️ TENTANG:\n${snap.page_content.site_about}`);
+      const pc = snap.page_content;
+      // Visi: admin_settings site_visi > isi CMS halaman About > rangkaian teks home > default halaman
+      if (pc.site_visi) {
+        kb.push(`\n🌟 VISI:\n${pc.site_visi}`);
+      } else if (pc.about_vision_content) {
+        kb.push(`\n🌟 VISI:\n${pc.about_vision_content}`);
+      } else {
+        const visiHome = [pc.site_vision_text, pc.site_vision_hl1, pc.site_vision_part2, pc.site_vision_hl2, pc.site_vision_part3, pc.site_vision_hl3]
+          .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+        kb.push(`\n🌟 VISI:\n${visiHome || PUBLIC_CONTENT_DEFAULTS.vision}`);
+      }
+      // Misi: admin_settings site_misi > daftar misi CMS halaman About > default halaman
+      if (pc.site_misi) {
+        kb.push(`\n🎯 MISI:\n${pc.site_misi}`);
+      } else {
+        const misi = [pc.about_mission_1, pc.about_mission_2, pc.about_mission_3, pc.about_mission_4].filter(Boolean);
+        const misiList = misi.length ? misi : PUBLIC_CONTENT_DEFAULTS.missions;
+        kb.push(`\n🎯 MISI:\n${misiList.map((m: string, i: number) => `${i + 1}. ${m}`).join('\n')}`);
+      }
+      if (pc.site_about) kb.push(`\nℹ️ TENTANG:\n${pc.site_about}`);
+
+      // Filosofi nama OSIS (rangkai kalimat utama dari potongan CMS > default halaman)
+      const filosofiKalimat = [pc.about_philosophy_part1, pc.about_philosophy_name_hl, pc.about_philosophy_part2, pc.about_philosophy_sky_hl, pc.about_philosophy_part3]
+        .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+      if (filosofiKalimat || pc.about_philosophy_desc1) {
+        kb.push(`\n✨ ${pc.about_philosophy_title || 'FILOSOFI NAMA OSIS'} (${pc.about_philosophy_hl || 'Raveka Sena'}):`);
+        if (filosofiKalimat) kb.push(filosofiKalimat);
+        if (pc.about_philosophy_desc1) kb.push(pc.about_philosophy_desc1);
+        if (pc.about_philosophy_desc2) kb.push(pc.about_philosophy_desc2);
+      } else {
+        const d = PUBLIC_CONTENT_DEFAULTS.philosophy;
+        kb.push(`\n✨ ${d.title} (${d.highlight}):`);
+        kb.push(buildDefaultPhilosophyKalimat());
+        kb.push(d.desc1);
+        kb.push(d.desc2);
+      }
+
+      // Filosofi logo (5 elemen) — dari CMS, fallback default yang sama dgn halaman /about
+      const logoRows: string[] = [];
+      for (let i = 1; i <= 5; i++) {
+        const title = pc[`filosofi_logo_${i}_title`];
+        const desc = pc[`filosofi_logo_${i}_description`];
+        if (title || desc) logoRows.push(`${i}. ${title || '-'}${desc ? ` — ${desc}` : ''}`);
+      }
+      const logoList = logoRows.length
+        ? logoRows
+        : DEFAULT_FILOSOFI.map((e, i) => `${i + 1}. ${e.title} — ${e.description}`);
+      kb.push(`\n🎨 ${pc.about_logo_title || 'FILOSOFI LOGO OSIS'}${pc.about_logo_subtitle ? ` (${pc.about_logo_subtitle})` : ''}:`);
+      logoList.forEach((row) => kb.push(`  ${row}`));
+
+      // Nilai-nilai organisasi (CMS > default halaman)
+      const values = [1, 2, 3, 4]
+        .map((i) => ({ name: pc[`about_value${i}_name`], desc: pc[`about_value${i}_desc`] }))
+        .filter((v) => v.name);
+      const valueList = values.length ? values : PUBLIC_CONTENT_DEFAULTS.values;
+      kb.push(`\n💎 NILAI-NILAI OSIS:`);
+      valueList.forEach((v, i) => kb.push(`  ${i + 1}. ${v.name}${v.desc ? ` — ${v.desc}` : ''}`));
+
+      // Profil sekolah (footer CMS > default halaman)
+      const school = {
+        name: pc.site_school_name || PUBLIC_CONTENT_DEFAULTS.school.name,
+        address: pc.site_address || PUBLIC_CONTENT_DEFAULTS.school.address,
+        phone: pc.site_phone || PUBLIC_CONTENT_DEFAULTS.school.phone,
+        email: pc.site_email || PUBLIC_CONTENT_DEFAULTS.school.email,
+      };
+      kb.push(`\n🏫 PROFIL SEKOLAH:`);
+      kb.push(`  Nama: ${school.name}`);
+      kb.push(`  Alamat: ${school.address}`);
+      kb.push(`  Telp: ${school.phone}`);
+      kb.push(`  Email: ${school.email}`);
     }
     kb.push('');
 
@@ -665,6 +739,7 @@ async function buildKnowledgeBase(): Promise<string> {
     kb.push('║  ✅ Pengumuman aktif                                                       ║');
     kb.push('║  ✅ Artikel & berita terbaru                                               ║');
     kb.push('║  ✅ Visi, misi, tentang OSIS                                               ║');
+    kb.push('║  ✅ Filosofi nama & logo OSIS, nilai organisasi, profil sekolah            ║');
     kb.push('║  ✅ Kontak resmi (email, IG, phone)                                        ║');
     kb.push('║  ✅ Galeri dokumentasi                                                     ║');
     kb.push('║                                                                            ║');
@@ -867,9 +942,9 @@ async function buildKnowledgeBase(): Promise<string> {
     kb.push('   • Mood-responsive communication');
     kb.push('');
     kb.push('5. 📊 DATA MASTERY:');
-    kb.push('   • Real-time database access');
-    kb.push('   • 3-minute auto-refresh');
-    kb.push('   • Full snapshot of all OSIS data');
+    kb.push('   • Informasi OSIS diperbarui otomatis');
+    kb.push('   • Auto-refresh setiap 3 menit');
+    kb.push('   • Pengetahuan lengkap data OSIS');
     kb.push('   • Time-aware event handling');
     kb.push('');
     
@@ -889,16 +964,9 @@ async function buildKnowledgeBase(): Promise<string> {
     kb.push('• /sekbid - Semua seksi bidang');
     kb.push('');
     kb.push('📚 SEKSI BIDANG DETAIL:');
-    kb.push('• /sekbid/sekbid-1 - Keimanan & Ketakwaan (IMTAQ)');
-    kb.push('• /sekbid/sekbid-2 - Budi Pekerti');
-    kb.push('• /sekbid/sekbid-3 - Kepribadian & Wawasan Kebangsaan');
-    kb.push('• /sekbid/sekbid-4 - Kepemimpinan');
-    kb.push('• /sekbid/sekbid-5 - Keterampilan & Kewirausahaan');
-    kb.push('• /sekbid/sekbid-6 - Kesegaran Jasmani');
-    kb.push('• /sekbid/sekbid-7 - Persepsi, Apresiasi & Kreasi Seni');
-    kb.push('• /sekbid/sekbid-8 - Demokrasi & HAM');
-    kb.push('• /sekbid/sekbid-9 - Sastra & Budaya');
-    kb.push('• /sekbid/sekbid-10 - ICT & Komunikasi');
+    kb.push('• /sekbid - daftar semua seksi bidang dari website OSIS');
+    kb.push('• /sekbid/{id} - detail sekbid (id numerik dari website, contoh /sekbid/1)');
+    kb.push('Jangan mengarang slug lama seperti /sekbid/sekbid-1 — gunakan /sekbid lalu pilih dari daftar.');
     kb.push('');
     kb.push('📰 KONTEN:');
     kb.push('• /info - Event, kegiatan, pengumuman');
@@ -987,14 +1055,18 @@ async function buildKnowledgeBase(): Promise<string> {
     kb.push('• Bullet points untuk list');
     kb.push('• Bold untuk emphasis (jika bisa)');
     kb.push('• Struktur yang mudah di-scan');
+    kb.push('• ❌ JANGAN pakai tabel markdown (|a|b|) — tampilan chat HP jadi berantakan');
+    kb.push('  → format data sebagai bullet: "• Label: nilai" atau "Label — nilai"');
+    kb.push('• 💡 Spasi 1 baris antar bagian — jangan teks padat berdesakan');
     kb.push('');
     
-    kb.push('🔄 Knowledge base auto-refresh setiap 3 menit dari database live.');
-    kb.push('💎 STATUS: PREMIUM MODE ACTIVE - All features unlocked!');
+    kb.push('🔄 Selalu gunakan data website OSIS yang paling baru tersedia.');
     kb.push('💝 Remember: Kamu TEMAN CERDAS yang bijak, ramah, dan super menyenangkan!');
     kb.push('');
     
     // 18. SUPER ADMIN EXCLUSIVE SECTION
+    // (Dilewati untuk publicOnly — bagian teknis tidak boleh bocor ke mode publik)
+    if (!publicOnly) {
     kb.push('');
     kb.push('╔════════════════════════════════════════════════════════════════════════════╗');
     kb.push('║     🔐 SUPER ADMIN EXCLUSIVE - FULL SYSTEM ACCESS                         ║');
@@ -1273,6 +1345,7 @@ async function buildKnowledgeBase(): Promise<string> {
     kb.push('🎨 DESIGN MODE: AVAILABLE FOR SUPER ADMIN');
     kb.push('📨 MESSAGE BRIDGE: ACTIVE');
     kb.push('═══════════════════════════════════════════════════════════════════');
+    } // end if (!publicOnly)
 
   } catch (e) {
     kb.push('\n❌ ERROR building knowledge base: ' + (e as Error).message);
@@ -1284,11 +1357,23 @@ async function buildKnowledgeBase(): Promise<string> {
 /**
  * Get current knowledge base (auto-refresh if stale)
  */
-export async function getAIKnowledge(): Promise<string> {
+export async function getAIKnowledge(opts?: { publicOnly?: boolean; refresh?: boolean }): Promise<string> {
+  const publicOnly = !!opts?.publicOnly;
   const now = Date.now();
-  if (!knowledgeBase || now - lastUpdate > UPDATE_INTERVAL) {
+
+  if (publicOnly) {
+    if (opts?.refresh || !knowledgeBasePublic || now - lastUpdatePublic > UPDATE_INTERVAL) {
+      console.log('[AI AutoLearn] Building/refreshing PUBLIC knowledge base...');
+      knowledgeBasePublic = await buildKnowledgeBase({ publicOnly: true, fresh: opts?.refresh });
+      lastUpdatePublic = now;
+      console.log('[AI AutoLearn] Public knowledge base updated. Size:', knowledgeBasePublic.length, 'chars');
+    }
+    return knowledgeBasePublic;
+  }
+
+  if (opts?.refresh || !knowledgeBase || now - lastUpdate > UPDATE_INTERVAL) {
     console.log('[AI AutoLearn] Building/refreshing knowledge base...');
-    knowledgeBase = await buildKnowledgeBase();
+    knowledgeBase = await buildKnowledgeBase({ fresh: opts?.refresh });
     lastUpdate = now;
     console.log('[AI AutoLearn] Knowledge base updated. Size:', knowledgeBase.length, 'chars');
   }
@@ -1300,7 +1385,11 @@ export async function getAIKnowledge(): Promise<string> {
  */
 export async function refreshAIKnowledge(): Promise<void> {
   console.log('[AI AutoLearn] Force refresh requested...');
-  knowledgeBase = await buildKnowledgeBase();
+  knowledgeBase = null;
+  knowledgeBasePublic = null;
+  lastUpdate = 0;
+  lastUpdatePublic = 0;
+  knowledgeBase = await buildKnowledgeBase({ fresh: true });
   lastUpdate = Date.now();
   console.log('[AI AutoLearn] Force refresh complete.');
 }

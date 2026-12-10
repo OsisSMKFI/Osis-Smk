@@ -1,11 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+import { supabaseAdmin as supabase } from '@/lib/supabase/server';
 
 export async function GET(request: NextRequest) {
   try {
@@ -27,7 +22,7 @@ export async function GET(request: NextRequest) {
 
     // Check role
     const userRole = (session.user.role || '').toLowerCase();
-    if (!['super_admin', 'admin', 'osis'].includes(userRole)) {
+    if (!['super_admin', 'admin'].includes(userRole)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden' },
         { status: 403 }
@@ -111,7 +106,7 @@ export async function POST(request: NextRequest) {
 
     // Check role
     const userRole = (session.user.role || '').toLowerCase();
-    if (!['super_admin', 'admin', 'osis'].includes(userRole)) {
+    if (!['super_admin', 'admin'].includes(userRole)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden' },
         { status: 403 }
@@ -274,7 +269,7 @@ export async function PUT(request: NextRequest) {
 
     // Check role
     const userRole = (session.user.role || '').toLowerCase();
-    if (!['super_admin', 'admin', 'osis'].includes(userRole)) {
+    if (!['super_admin', 'admin'].includes(userRole)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden' },
         { status: 403 }

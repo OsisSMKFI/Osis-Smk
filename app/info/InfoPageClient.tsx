@@ -102,13 +102,30 @@ interface Post {
   created_at: string;
 }
 
-export default function InfoPageClient() {
+interface InfoPageClientProps {
+  initialAnnouncements?: Announcement[];
+  initialEvents?: Event[];
+  initialPolls?: Poll[];
+  initialPosts?: Post[];
+}
+
+export default function InfoPageClient({
+  initialAnnouncements = [],
+  initialEvents = [],
+  initialPolls = [],
+  initialPosts = [],
+}: InfoPageClientProps = {}) {
   const { t } = useTranslation();
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [events, setEvents] = useState<Event[]>([]);
-  const [polls, setPolls] = useState<Poll[]>([]);
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [announcements, setAnnouncements] = useState<Announcement[]>(initialAnnouncements);
+  const [events, setEvents] = useState<Event[]>(initialEvents);
+  const [polls, setPolls] = useState<Poll[]>(initialPolls);
+  const [posts, setPosts] = useState<Post[]>(initialPosts);
+  const [loading, setLoading] = useState(
+    initialAnnouncements.length === 0 &&
+      initialEvents.length === 0 &&
+      initialPolls.length === 0 &&
+      initialPosts.length === 0
+  );
   const [votedPolls, setVotedPolls] = useState<Set<string>>(new Set());
   const [votingPoll, setVotingPoll] = useState<string | null>(null);
   const [expandedEvents, setExpandedEvents] = useState<Set<string>>(new Set());
@@ -175,9 +192,24 @@ export default function InfoPageClient() {
   };
 
   useEffect(() => {
+    // Load voted polls from localStorage
+    const stored = localStorage.getItem('votedPolls');
+    if (stored) {
+      setVotedPolls(new Set(JSON.parse(stored)));
+    }
+
+    // Skip client fetch when server already provided data (first paint ready)
+    const hasInitial =
+      initialAnnouncements.length > 0 ||
+      initialEvents.length > 0 ||
+      initialPolls.length > 0 ||
+      initialPosts.length > 0;
+    if (hasInitial) {
+      setLoading(false);
+      return;
+    }
     const fetchData = async () => {
       try {
-        console.log('[Info Page] Fetching all data...');
         const [annRes, evtRes, pollRes, postsRes] = await Promise.all([
           apiFetch('/api/announcements'),
           apiFetch('/api/events'),
@@ -187,7 +219,6 @@ export default function InfoPageClient() {
 
         if (annRes.ok) {
           const data = await safeJson(annRes, { url: '/api/announcements', method: 'GET' });
-          console.log('[Info Page] Announcements:', data.announcements?.length || 0);
           setAnnouncements(data.announcements || []);
         } else {
           console.error('[Info Page] Announcements error:', annRes.status);
@@ -195,14 +226,11 @@ export default function InfoPageClient() {
 
         if (evtRes.ok) {
           const data = await safeJson(evtRes, { url: '/api/events', method: 'GET' });
-          console.log('[Info Page] Events raw:', data);
-          console.log('[Info Page] Events count:', data.events?.length || 0);
           const normalized = (data.events || []).map((e: any) => ({
             ...e,
             event_date: e.event_date || e.start_date || null,
             start_date: e.start_date || e.event_date || null,
           }));
-          console.log('[Info Page] Normalized events:', normalized.length, normalized);
           setEvents(normalized);
         } else {
           const errorData = await safeJson(evtRes, { url: '/api/events', method: 'GET' }).catch(() => ({}));
@@ -212,7 +240,6 @@ export default function InfoPageClient() {
 
         if (pollRes.ok) {
           const data = await safeJson(pollRes, { url: '/api/polls', method: 'GET' });
-          console.log('[Info Page] Polls:', data.polls?.length || 0);
           setPolls(data.polls || []);
         } else {
           console.error('[Info Page] Polls error:', pollRes.status);
@@ -220,7 +247,6 @@ export default function InfoPageClient() {
 
         if (postsRes.ok) {
           const data = await safeJson(postsRes, { url: '/api/posts?limit=6', method: 'GET' });
-          console.log('[Info Page] Posts:', data.posts?.length || 0);
           setPosts(data.posts || []);
         } else {
           console.error('[Info Page] Posts error:', postsRes.status);
@@ -233,12 +259,6 @@ export default function InfoPageClient() {
     };
 
     fetchData();
-    
-    // Load voted polls from localStorage
-    const stored = localStorage.getItem('votedPolls');
-    if (stored) {
-      setVotedPolls(new Set(JSON.parse(stored)));
-    }
   }, []);
 
   const handleVote = async (pollId: string, optionId: string) => {
@@ -408,6 +428,7 @@ export default function InfoPageClient() {
                         initialLikes={0}
                         initialComments={0}
                         isLiked={false}
+                        mode="list"
                       />
                     </div>
                   </div>
@@ -555,6 +576,7 @@ export default function InfoPageClient() {
                           initialLikes={0}
                           initialComments={0}
                           isLiked={false}
+                          mode="list"
                         />
                       </div>
                     </div>
@@ -666,6 +688,7 @@ export default function InfoPageClient() {
                               initialLikes={0}
                               initialComments={0}
                               isLiked={false}
+                              mode="list"
                             />
                           </div>
                         </div>
@@ -746,6 +769,7 @@ export default function InfoPageClient() {
                                   initialComments={0}
                                   isLiked={false}
                                   className="scale-90"
+                                  mode="list"
                                 />
                               </div>
                             </div>

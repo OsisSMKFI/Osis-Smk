@@ -1,11 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+import { supabaseAdmin as supabase } from '@/lib/supabase/server';
 
 /**
  * COMPLETE BIOMETRIC VERIFICATION - WebAuthn First
@@ -115,7 +110,7 @@ export async function POST(request: NextRequest) {
 
       try {
         // Call AI verification API
-        const aiResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'https://osissmktest.biezz.my.id'}/api/ai/verify-face`, {
+        const aiResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'https://osissmkfi.biezz.my.id'}/api/ai/verify-face`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

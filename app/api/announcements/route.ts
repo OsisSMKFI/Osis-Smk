@@ -9,6 +9,7 @@ export async function GET() {
     const { data: announcements, error: annError } = await supabaseAdmin
       .from('announcements')
       .select('*')
+      .eq('published', true)
       .or(`expires_at.is.null,expires_at.gte.${now}`)
       .order('created_at', { ascending: false })
       .limit(20);
@@ -22,7 +23,9 @@ export async function GET() {
     }
 
     console.log(`[api/announcements GET] Found ${announcements?.length || 0} announcements`);
-    return NextResponse.json({ announcements: announcements || [] });
+    const res = NextResponse.json({ announcements: announcements || [] });
+    res.headers.set('Cache-Control', 'no-store');
+    return res;
   } catch (error: any) {
     console.error('[api/announcements GET] Exception:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });

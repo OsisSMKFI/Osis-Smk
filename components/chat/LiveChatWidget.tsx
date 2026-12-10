@@ -3,6 +3,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { FaComments, FaTimes, FaRobot, FaTrash, FaPaperPlane, FaWindowMinimize, FaWindowMaximize, FaWindowRestore, FaGripVertical, FaPlus, FaImage, FaFileAlt, FaExternalLinkAlt, FaArrowRight, FaInfoCircle, FaUsers, FaCalendarAlt, FaBook, FaBriefcase, FaImages, FaNewspaper, FaBullhorn, FaUserCircle, FaHome, FaHeart, FaQuestionCircle, FaBell, FaEnvelope, FaPalette, FaEye, FaUserShield, FaMagic, FaCheck, FaCog } from 'react-icons/fa';
 import ChatBoundary from './ChatBoundary';
+import ChatMarkdown from './ChatMarkdown';
 import Link from 'next/link';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -52,18 +53,8 @@ const QUICK_LINKS: QuickLinkConfig[] = [
   { keywords: ['filosofi', 'visi', 'misi', 'nilai', 'makna logo', 'sejarah osis', 'tentang osis', 'apa itu osis'], path: '/about', label: 'Tentang OSIS', icon: <FaInfoCircle size={12} />, description: 'Filosofi, visi, misi, dan nilai OSIS' },
   // Members & People
   { keywords: ['anggota', 'pengurus', 'ketua', 'wakil', 'sekretaris', 'bendahara', 'struktur organisasi', 'kepengurusan'], path: '/people', label: 'Pengurus OSIS', icon: <FaUsers size={12} />, description: 'Lihat semua pengurus dan anggota' },
-  // Sekbid
-  { keywords: ['sekbid', 'seksi bidang', 'bidang'], path: '/sekbid', label: 'Seksi Bidang', icon: <FaBriefcase size={12} />, description: 'Eksplorasi semua seksi bidang' },
-  { keywords: ['sekbid 1', 'keimanan', 'ketakwaan', 'imtaq', 'rohis'], path: '/sekbid/sekbid-1', label: 'Sekbid 1 - IMTAQ', icon: <FaHeart size={12} />, description: 'Keimanan & Ketakwaan' },
-  { keywords: ['sekbid 2', 'budi pekerti', 'karakter', 'akhlak'], path: '/sekbid/sekbid-2', label: 'Sekbid 2 - Budi Pekerti', icon: <FaHeart size={12} />, description: 'Pembinaan Budi Pekerti' },
-  { keywords: ['sekbid 3', 'kepribadian', 'wawasan kebangsaan'], path: '/sekbid/sekbid-3', label: 'Sekbid 3 - Kepribadian', icon: <FaHeart size={12} />, description: 'Kepribadian & Kebangsaan' },
-  { keywords: ['sekbid 4', 'kepemimpinan', 'leadership'], path: '/sekbid/sekbid-4', label: 'Sekbid 4 - Kepemimpinan', icon: <FaHeart size={12} />, description: 'Kepemimpinan' },
-  { keywords: ['sekbid 5', 'keterampilan', 'kewirausahaan'], path: '/sekbid/sekbid-5', label: 'Sekbid 5 - Keterampilan', icon: <FaHeart size={12} />, description: 'Keterampilan & Kewirausahaan' },
-  { keywords: ['sekbid 6', 'kesegaran jasmani', 'olahraga', 'sehat'], path: '/sekbid/sekbid-6', label: 'Sekbid 6 - Jasmani', icon: <FaHeart size={12} />, description: 'Kesegaran Jasmani' },
-  { keywords: ['sekbid 7', 'persepsi', 'apresiasi', 'seni', 'kreasi'], path: '/sekbid/sekbid-7', label: 'Sekbid 7 - Seni', icon: <FaHeart size={12} />, description: 'Persepsi, Apresiasi & Kreasi Seni' },
-  { keywords: ['sekbid 8', 'demokrasi', 'ham', 'hak asasi'], path: '/sekbid/sekbid-8', label: 'Sekbid 8 - Demokrasi', icon: <FaHeart size={12} />, description: 'Demokrasi & HAM' },
-  { keywords: ['sekbid 9', 'sastra', 'budaya', 'bahasa'], path: '/sekbid/sekbid-9', label: 'Sekbid 9 - Sastra Budaya', icon: <FaHeart size={12} />, description: 'Sastra & Budaya' },
-  { keywords: ['sekbid 10', 'ict', 'teknologi', 'informatika', 'komputer'], path: '/sekbid/sekbid-10', label: 'Sekbid 10 - ICT', icon: <FaHeart size={12} />, description: 'ICT & Komunikasi' },
+  // Sekbid — single entry; IDs come from admin DB via /sekbid (no hardcoded ids)
+  { keywords: ['sekbid', 'seksi bidang', 'bidang', 'sekbid 1', 'sekbid 2', 'sekbid 3', 'sekbid 4', 'sekbid 5', 'sekbid 6', 'keimanan', 'kaderisasi', 'akademik', 'olahraga', 'kominfo'], path: '/sekbid', label: 'Seksi Bidang', icon: <FaBriefcase size={12} />, description: 'Eksplorasi semua seksi bidang' },
   // Events & Activities
   { keywords: ['event', 'kegiatan', 'acara', 'agenda', 'jadwal', 'kalender'], path: '/info', label: 'Event & Info', icon: <FaCalendarAlt size={12} />, description: 'Event dan kegiatan terbaru' },
   // Gallery
@@ -139,14 +130,14 @@ function detectQuickActions(content: string): QuickAction[] {
   return actions.slice(0, 2); // Max 2 quick actions
 }
 
-export default function LiveChatWidget({ role, showFloating = true }: { role?: 'super_admin' | 'member' | 'guest', showFloating?: boolean }) {
+export default function LiveChatWidget({ role, showFloating = true }: { role?: 'super_admin' | 'admin' | 'member' | 'guest' | string, showFloating?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const [isMobile, setIsMobile] = React.useState(false);
   const [input, setInput] = React.useState('');
   const [messages, setMessages] = React.useState<{ role: 'user' | 'assistant'; content: string; image?: string; isForward?: boolean; forwardTarget?: ForwardTarget }[]>([]);
   const [sessionId, setSessionId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
-  const [provider, setProvider] = React.useState<'auto'|'anthropic'|'gemini'|'openai'>('auto');
+  const [provider, setProvider] = React.useState<'auto'|'anthropic'|'gemini'|'openai'|'custom'>('auto');
   const [providerStatus, setProviderStatus] = React.useState<{ id: string; name: string; available: boolean }[]>([
     { id: 'auto', name: 'Auto (Smart Pick)', available: true },
     { id: 'gemini', name: 'Gemini', available: false },
@@ -278,7 +269,12 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
     return () => window.removeEventListener('design-updated', handleDesignUpdate);
   }, [mounted]);
 
-  const mode: 'admin' | 'public' = role === 'super_admin' ? 'admin' : 'public';
+  // Mode admin sesuai role yang login (sinkron dgn server /api/ai/chat —
+  // server juga mengabaikan mode dari client dan memakai role session).
+  const isSuperAdmin = role === 'super_admin';
+  const isAdmin = role === 'super_admin' || role === 'admin';
+  const roleName = isSuperAdmin ? 'Super Admin' : 'Admin';
+  const mode: 'admin' | 'public' = isAdmin ? 'admin' : 'public';
   const suggestionsEnabled = process.env.NEXT_PUBLIC_CHAT_SUGGESTIONS !== '0';
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -314,7 +310,7 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
   // 🎨 DESIGN PREVIEW SYSTEM - Realtime Design Changes (Super Admin)
   // ═══════════════════════════════════════════════════════════════════════════
   const requestDesignChange = async (component: string, changes: string) => {
-    if (mode !== 'admin') return null;
+    if (!isSuperAdmin) return null;
     
     setDesignLoading(true);
     try {
@@ -340,7 +336,7 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
   };
   
   const applyDesignChange = async () => {
-    if (!designPreview || mode !== 'admin') return false;
+    if (!designPreview || !isSuperAdmin) return false;
     
     setDesignApplying(true);
     try {
@@ -450,11 +446,18 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
     const saved = localStorage.getItem('livechat_state');
     if (saved) {
       try {
-        const { messages: savedMessages, sessionId: savedSessionId, open: savedOpen, provider: savedProvider } = JSON.parse(saved);
-        if (savedMessages) setMessages(savedMessages);
-        if (savedSessionId) setSessionId(savedSessionId);
+        const parsed = JSON.parse(saved);
+        const { messages: savedMessages, sessionId: savedSessionId, open: savedOpen, provider: savedProvider, role: savedRole } = parsed;
         if (savedOpen !== undefined) setOpen(savedOpen);
         if (savedProvider) setProvider(savedProvider);
+        // Riwayat chat hanya dipulihkan kalau role-nya sama — cegah sisa
+        // sambutan "Super Admin" dari sesi lama tampil untuk tamu/guest.
+        if (savedRole === role) {
+          if (savedMessages) setMessages(savedMessages);
+          if (savedSessionId) setSessionId(savedSessionId);
+        } else {
+          localStorage.removeItem('livechat_state');
+        }
       } catch (e) {
         console.error('Failed to load chat state:', e);
       }
@@ -474,7 +477,8 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
         messages: messagesWithoutImages, 
         sessionId, 
         open, 
-        provider 
+        provider,
+        role 
       }));
     } catch (e: any) {
       if (e.name === 'QuotaExceededError') {
@@ -482,7 +486,17 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
         localStorage.removeItem('livechat_state');
       }
     }
-  }, [messages, sessionId, open, provider]);
+  }, [messages, sessionId, open, provider, role]);
+
+  // Role berubah (login/logout) → reset riwayat, sambutan menyusul sesuai role baru
+  const prevRoleRef = React.useRef(role);
+  React.useEffect(() => {
+    if (prevRoleRef.current !== role) {
+      prevRoleRef.current = role;
+      setMessages([]);
+      setSessionId(null);
+    }
+  }, [role]);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 📨 POLL FOR ADMIN REPLIES - Check if admin has replied to forwarded message
@@ -613,8 +627,10 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
       const welcomeMsg = (mode === 'admin')
         ? (
           isMobile
-            ? `🤖 AI Super Admin — quick tips:\n• /help • /errors list • /sql <query>`
-            : `🤖 **AI Super Admin Assistant** - Full System Access\n\nSaya punya akses lengkap ke database dan sistem. Type / for command suggestions, or ask me to analyze errors and run SQL queries.`
+            ? `🤖 AI ${roleName} — quick tips:\n• /help • /errors list • /sql <query>`
+            : isSuperAdmin
+              ? `🤖 **AI Super Admin Assistant** - Full System Access\n\nSaya punya akses lengkap ke database dan sistem. Type / for command suggestions, or ask me to analyze errors and run SQL queries.`
+              : `🤖 **AI Admin Assistant** - Admin Access\n\nSaya punya akses admin ke sistem. Type / for command suggestions, atau minta analisa error dan perintah sistem.`
         )
         : (
           isMobile
@@ -779,7 +795,6 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
             image: currentImage
           }],
           sessionId,
-          mode,
           provider,
         })
       });
@@ -797,7 +812,7 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
         if (json.sessionId) setSessionId(json.sessionId);
         setMessages(prev => [...prev, { role: 'assistant', content: json.reply }]);
       } else {
-        setMessages(prev => [...prev, { role: 'assistant', content: `❌ ${json.error}: ${json.details || ''}` }]);
+        setMessages(prev => [...prev, { role: 'assistant', content: json.reply || `❌ ${json.error}: ${json.details || ''}` }]);
       }
     } catch (e: any) {
       setMessages(prev => [...prev, { role: 'assistant', content: `❌ Network error: ${e.message}` }]);
@@ -922,8 +937,8 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
               left: 0,
               right: 0,
               width: '100%',
-              height: '75vh',
-              maxHeight: '75vh',
+              height: '75dvh',
+              maxHeight: '75dvh',
               borderRadius: '20px 20px 0 0',
             } : isMaximized ? {
               top: 0,
@@ -950,7 +965,7 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
               📌 HEADER - Clean & Modern
               ═══════════════════════════════════════════════════════════════════ */}
           <div 
-            className={`flex items-center justify-between px-4 ${isMobile ? 'py-3 min-h-[56px]' : 'py-3 min-h-[60px]'} border-b border-slate-200/50 dark:border-slate-700/50 bg-gradient-to-r from-white/80 to-slate-50/80 dark:from-slate-900/80 dark:to-slate-800/80 backdrop-blur-xl flex-shrink-0 ${!isMobile && !isMaximized ? 'cursor-move select-none' : ''}`}
+            className={`flex items-center justify-between ${isMobile ? 'px-3' : 'px-4'} py-3 ${isMobile ? 'min-h-[52px]' : 'min-h-[60px]'} border-b border-slate-200/50 dark:border-slate-700/50 bg-gradient-to-r from-white/80 to-slate-50/80 dark:from-slate-900/80 dark:to-slate-800/80 backdrop-blur-xl flex-shrink-0 ${!isMobile && !isMaximized ? 'cursor-move select-none' : ''}`}
             onMouseDown={(e) => {
               if (!isMobile && !isMaximized && e.button === 0) {
                 const target = e.target as HTMLElement;
@@ -964,7 +979,7 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
               }
             }}
           > 
-            <div className="flex items-center gap-3 pointer-events-none min-w-0 flex-shrink">
+            <div className={`flex items-center gap-2 min-w-0 flex-shrink pointer-events-none ${isMobile ? 'gap-2' : 'gap-3'}`}>
               {/* AI Avatar with gradient */}
               <div className="relative">
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-md">
@@ -975,17 +990,17 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
               </div>
               <div className="flex flex-col min-w-0">
                 <div className="text-sm font-bold text-slate-800 dark:text-white truncate">
-                  {mode === 'admin' ? '🔥 Super Admin AI' : 'WEBOSIS AI'}
+                  {isSuperAdmin ? '🔥 Super Admin AI' : mode === 'admin' ? '🛠️ Admin AI' : 'WEBOSIS AI'}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse" />
-                  <span>{mode === 'admin' ? 'Premium v5.0' : 'Online'}</span>
+                  <span>{isSuperAdmin ? 'Premium v5.0' : mode === 'admin' ? 'Admin' : 'Online'}</span>
                 </div>
               </div>
             </div>
             
-            {/* Header Controls */}
-            <div className="flex items-center gap-0.5 pointer-events-auto flex-shrink-0">
+            {/* Header Controls — jarak lega, tanpa select (pindah ke baris input) */}
+            <div className="flex items-center gap-1 pointer-events-auto flex-shrink-0 ml-2">
               {/* Forward Message Button (Public only) */}
               {mode === 'public' && (
                 <button
@@ -998,8 +1013,8 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
                 </button>
               )}
               
-              {/* Design Mode (Admin only) */}
-              {mode === 'admin' && !isMobile && (
+              {/* Design Mode (Super Admin only) */}
+              {isSuperAdmin && !isMobile && (
                 <button
                   onClick={() => setShowDesignPreview(!showDesignPreview)}
                   className={`text-slate-500 hover:text-purple-600 dark:text-slate-400 dark:hover:text-purple-400 transition p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 ${showDesignPreview ? 'bg-purple-100 dark:bg-purple-900/30 text-purple-600' : ''}`}
@@ -1032,24 +1047,11 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
                 aria-label="Clear Chat"
                 title="Clear Chat"
               ><FaTrash size={12} /></button>
-              {!isMinimized && !isMobile && (
-                <select
-                  value={provider}
-                  onChange={e=> setProvider(e.target.value as any)}
-                  className="text-[10px] px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-400/50 ml-1"
-                  title="AI Provider"
-                >
-                  {providerStatus.map(p => (
-                    <option key={p.id} value={p.id} disabled={!p.available}>
-                      {p.name}{!p.available ? ' (no key)' : ''}
-                    </option>
-                  ))}
-                </select>
-              )}
               <button
                 onClick={() => setOpen(false)}
-                className="text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 transition p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 ml-1"
+                className="text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 transition p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 ml-1.5 pl-2 border-l border-slate-200 dark:border-slate-700"
                 aria-label="Close Chat"
+                title="Tutup"
               ><FaTimes size={16} /></button>
             </div>
           </div>
@@ -1146,7 +1148,7 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
           {/* ═══════════════════════════════════════════════════════════════════
               🎨 DESIGN PREVIEW PANEL (Super Admin)
               ═══════════════════════════════════════════════════════════════════ */}
-          {showDesignPreview && mode === 'admin' && designPreview && (
+          {showDesignPreview && isSuperAdmin && designPreview && (
             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
               <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg p-5">
                 <div className="flex items-center justify-between mb-4">
@@ -1193,15 +1195,17 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
               ═══════════════════════════════════════════════════════════════════ */}
           {!isMinimized && (
             <>
-              <div className={`flex-1 ${isMobile ? 'px-3 py-3' : 'px-4 py-4'} space-y-3 overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-slate-300/50 dark:scrollbar-thumb-slate-700/50 scrollbar-track-transparent`}>
-            {messages.map((m, i) => (
+              <div className={`flex-1 ${isMobile ? 'px-3 py-4' : 'px-4 py-4'} space-y-4 overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-slate-300/50 dark:scrollbar-thumb-slate-700/50 scrollbar-track-transparent`}>
+            {(() => {
+              const lastAssistantIdx = messages.reduce((acc, mm, idx) => (mm.role === 'assistant' ? idx : acc), -1);
+              return messages.map((m, i) => (
               <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div
-                  className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl shadow-sm ${
+                  className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl shadow-sm leading-relaxed ${
                     m.role === 'user' 
                       ? 'bg-gradient-to-br from-indigo-500 to-purple-500 text-white rounded-br-md' 
                       : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200/60 dark:border-slate-700/60 rounded-bl-md'
-                  } ${isMobile ? 'text-[13px] px-3.5 py-2.5' : 'text-sm px-4 py-3'}`}
+                  } ${isMobile ? 'text-[13px] px-3.5 py-3' : 'text-sm px-4 py-3'}`}
                   style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
                 >
                   {m.image && (
@@ -1247,73 +1251,56 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
                     }
                     return null;
                   })()}
-                  {/* Render text content (strip markdown image syntax for cleaner display) */}
-                  {m.content.replace(/!\[Generated Image\]\(https?:\/\/[^\)]+\)/g, '').trim()}
-                  
-                  {/* 🔗 SMART QUICK LINKS - Premium Feature */}
-                  {m.role === 'assistant' && (() => {
+                  {/* Render konten: assistant = markdown ringan (tabel→list), user = teks biasa */}
+                  {m.role === 'assistant' ? (
+                    <ChatMarkdown text={m.content.replace(/!\[Generated Image\]\(https?:\/\/[^\)]+\)/g, '').trim()} />
+                  ) : (
+                    m.content
+                  )}
+
+                  {/* 🔗 CHIPS: quick links + follow-up — satu baris, hanya di balasan terakhir */}
+                  {m.role === 'assistant' && i === lastAssistantIdx && (() => {
                     const quickLinks = detectQuickLinks(m.content);
-                    if (quickLinks.length > 0) {
-                      return (
-                        <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-600/40">
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 mb-2 flex items-center gap-1">
-                            <FaExternalLinkAlt size={8} /> Quick Links
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {quickLinks.map((link, idx) => (
-                              <Link
-                                key={idx}
-                                href={link.path}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] rounded-lg bg-gradient-to-r from-indigo-50 to-blue-50 dark:from-indigo-900/30 dark:to-blue-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-200/50 dark:border-indigo-700/50 hover:from-indigo-100 hover:to-blue-100 dark:hover:from-indigo-800/40 dark:hover:to-blue-800/40 hover:border-indigo-300 dark:hover:border-indigo-600 transition-all duration-200 shadow-sm hover:shadow group"
-                                title={link.description}
-                              >
-                                <span className="opacity-70 group-hover:opacity-100">{link.icon}</span>
-                                <span className="font-medium">{link.label}</span>
-                                <FaArrowRight size={8} className="opacity-0 group-hover:opacity-100 transition-opacity" />
-                              </Link>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    }
-                    return null;
-                  })()}
-                  
-                  {/* ⚡ QUICK ACTIONS - Follow-up suggestions */}
-                  {m.role === 'assistant' && (() => {
                     const quickActions = detectQuickActions(m.content);
-                    if (quickActions.length > 0) {
-                      return (
-                        <div className="mt-2 pt-2 border-t border-slate-100/60 dark:border-slate-700/40">
-                          <div className="text-[10px] text-slate-400 dark:text-slate-500 mb-1.5">💡 Tanya lebih lanjut:</div>
-                          <div className="flex flex-wrap gap-1">
-                            {quickActions.map((action, idx) => (
-                              <button
-                                key={idx}
-                                onClick={() => {
-                                  setInput(action.action);
-                                  // Auto send after small delay
-                                  setTimeout(() => {
-                                    const sendBtn = document.querySelector('[aria-label="Kirim pesan"]') as HTMLButtonElement;
-                                    sendBtn?.click();
-                                  }, 100);
-                                }}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-slate-100 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
-                                title={action.action}
-                              >
-                                {action.icon}
-                                <span>{action.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    }
-                    return null;
+                    if (!quickLinks.length && !quickActions.length) return null;
+                    return (
+                      <div className="mt-2.5 pt-2.5 border-t border-slate-200/60 dark:border-slate-600/40 flex flex-wrap gap-1.5">
+                        {quickLinks.map((link, idx) => (
+                          <Link
+                            key={`l${idx}`}
+                            href={link.path}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] rounded-lg bg-gradient-to-r from-indigo-50 to-blue-50 dark:from-indigo-900/30 dark:to-blue-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-200/50 dark:border-indigo-700/50 hover:from-indigo-100 hover:to-blue-100 dark:hover:from-indigo-800/40 dark:hover:to-blue-800/40 hover:border-indigo-300 dark:hover:border-indigo-600 transition-all duration-200 shadow-sm hover:shadow group"
+                            title={link.description}
+                          >
+                            <span className="opacity-70 group-hover:opacity-100">{link.icon}</span>
+                            <span className="font-medium">{link.label}</span>
+                            <FaArrowRight size={8} className="opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </Link>
+                        ))}
+                        {quickActions.map((action, idx) => (
+                          <button
+                            key={`a${idx}`}
+                            onClick={() => {
+                              setInput(action.action);
+                              setTimeout(() => {
+                                const sendBtn = document.querySelector('[aria-label="Kirim pesan"]') as HTMLButtonElement;
+                                sendBtn?.click();
+                              }, 100);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] rounded-lg bg-slate-100 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 border border-slate-200/70 dark:border-slate-600/60 transition-colors"
+                            title={action.action}
+                          >
+                            {action.icon}
+                            <span className="font-medium">{action.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    );
                   })()}
                 </div>
               </div>
-            ))}
+            ));
+            })()}
             {/* Elegant Loading Indicator */}
             {loading && (
               <div className="flex items-start gap-3">
@@ -1381,7 +1368,24 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
           {/* ═══════════════════════════════════════════════════════════════════
               ⌨️ INPUT AREA - Modern & Clean
               ═══════════════════════════════════════════════════════════════════ */}
-          <div className={`${isMobile ? 'p-3' : 'p-4'} border-t border-slate-200/50 dark:border-slate-700/50 bg-gradient-to-t from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-800/50 backdrop-blur-xl flex-shrink-0`}>
+          <div
+            className={`${isMobile ? 'p-3.5' : 'p-4'} border-t border-slate-200/50 dark:border-slate-700/50 bg-gradient-to-t from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-800/50 backdrop-blur-xl flex-shrink-0`}
+            style={isMobile ? { paddingBottom: 'calc(0.875rem + env(safe-area-inset-bottom))' } : undefined}
+          >
+            {/* Provider select di baris sendiri (semua device) — header lega, baris input hanya upload+teks+kirim */}
+            <select
+              value={provider}
+              onChange={e=> setProvider(e.target.value as any)}
+              className={`mb-2.5 text-xs px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 focus:outline-none focus:ring-2 focus:ring-indigo-400/30 text-slate-600 dark:text-slate-300 ${isMobile ? 'w-full' : 'w-auto max-w-[240px]'}`}
+              title="Provider AI"
+              aria-label="Provider AI"
+            >
+              {providerStatus.map(p => (
+                <option key={p.id} value={p.id} disabled={!p.available}>
+                  {p.name}{!p.available ? ' (no key)' : ''}
+                </option>
+              ))}
+            </select>
             {/* Image Preview */}
             {uploadedImage && (
               <div className="relative inline-block max-w-xs mb-3">
@@ -1401,7 +1405,7 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
             )}
 
             {/* Input Row - Premium Modern Design */}
-            <div className="flex items-end gap-2.5">
+            <div className="flex items-end gap-2 sm:gap-2.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1413,7 +1417,7 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
               {/* Upload Button - Floating Glass Style */}
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="w-11 h-11 rounded-2xl bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-700 border border-slate-200/80 dark:border-slate-600/50 text-slate-500 dark:text-slate-400 transition-all duration-300 flex items-center justify-center flex-shrink-0 hover:scale-110 hover:shadow-lg hover:shadow-slate-200/50 dark:hover:shadow-slate-900/50 hover:text-indigo-500 dark:hover:text-indigo-400 hover:border-indigo-300 dark:hover:border-indigo-500/50 group"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-700 border border-slate-200/80 dark:border-slate-600/50 text-slate-500 dark:text-slate-400 transition-all duration-300 flex items-center justify-center flex-shrink-0 hover:scale-110 hover:shadow-lg hover:shadow-slate-200/50 dark:hover:shadow-slate-900/50 hover:text-indigo-500 dark:hover:text-indigo-400 hover:border-indigo-300 dark:hover:border-indigo-500/50 group"
                 title="Upload gambar"
                 aria-label="Upload file"
               >
@@ -1457,8 +1461,8 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
                     style={{ height: '48px', maxHeight: '120px' }}
                   />
                   
-                  {/* Subtle hint text */}
-                  {!input && (
+                  {/* Subtle hint text (desktop only) */}
+                  {!input && !isMobile && (
                     <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none">
                       <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium tracking-wide opacity-60">
                         <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-[9px]">⏎</kbd>
@@ -1516,27 +1520,11 @@ export default function LiveChatWidget({ role, showFloating = true }: { role?: '
               <button
                 onClick={send}
                 disabled={loading || (!input.trim() && !uploadedImage)}
-                className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 disabled:from-slate-300 disabled:via-slate-400 disabled:to-slate-300 dark:disabled:from-slate-700 dark:disabled:via-slate-600 dark:disabled:to-slate-700 text-white shadow-lg shadow-indigo-500/30 hover:shadow-xl hover:shadow-purple-500/30 disabled:shadow-none transition-all duration-300 flex items-center justify-center flex-shrink-0 hover:scale-110 disabled:hover:scale-100 group"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 disabled:from-slate-300 disabled:via-slate-400 disabled:to-slate-300 dark:disabled:from-slate-700 dark:disabled:via-slate-600 dark:disabled:to-slate-700 text-white shadow-lg shadow-indigo-500/30 hover:shadow-xl hover:shadow-purple-500/30 disabled:shadow-none transition-all duration-300 flex items-center justify-center flex-shrink-0 hover:scale-110 disabled:hover:scale-100 group"
                 aria-label="Kirim pesan"
               >
                 <FaPaperPlane size={14} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </button>
-              
-              {/* Mobile Provider Select - Hidden for cleaner look */}
-              {isMobile && (
-                <select
-                  value={provider}
-                  onChange={e=> setProvider(e.target.value as any)}
-                  className="text-[10px] px-2 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 focus:outline-none focus:ring-2 focus:ring-indigo-400/30"
-                  title="Provider AI"
-                >
-                  {providerStatus.map(p => (
-                    <option key={p.id} value={p.id} disabled={!p.available}>
-                      {p.name}{!p.available ? ' (no key)' : ''}
-                    </option>
-                  ))}
-                </select>
-              )}
             </div>
           </div>
             </>

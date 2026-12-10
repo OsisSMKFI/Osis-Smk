@@ -1,14 +1,11 @@
 import { Metadata } from 'next';
-import { createClient } from '@supabase/supabase-js';
 import { generatePageMetadata, SITE_URL } from '@/lib/metadata-helper';
 import { notFound, redirect } from 'next/navigation';
 import EventDetailClient from './EventDetailClient';
+import { supabaseAdmin as supabase } from '@/lib/supabase/server';
 
-// Create Supabase client for server-side
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+// ISR: serve cached event for 60s to avoid DB hit on every request
+export const revalidate = 5;
 
 interface PageProps {
   params: Promise<{ id: string }>;

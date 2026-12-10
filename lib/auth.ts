@@ -15,6 +15,7 @@ type UserRecord = {
   password_hash?: string | null;
   email_verified?: boolean | null;
   approved?: boolean | null;
+  is_universal?: boolean | null;
 };
 
 // Basic in-memory rate limiter for login attempts. This is process-local and
@@ -22,7 +23,10 @@ type UserRecord = {
 // environments without a central store. For production, consider a DB/Redis
 // backed counter.
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const LOGIN_MAX_ATTEMPTS = Number(process.env.LOGIN_MAX_ATTEMPTS ?? 5);
+const configuredLoginAttempts = Number.parseInt(process.env.LOGIN_MAX_ATTEMPTS || '5', 10);
+const LOGIN_MAX_ATTEMPTS = Number.isInteger(configuredLoginAttempts) && configuredLoginAttempts >= 3 && configuredLoginAttempts <= 20
+  ? configuredLoginAttempts
+  : 5;
 const loginAttempts = new Map<string, { count: number; first: number }>();
 
 function getAttempts(key: string) {
@@ -47,6 +51,12 @@ function incrementAttempts(key: string) {
     return;
   }
   v.count += 1;
+  if (loginAttempts.size > 5000) {
+    const oldestAllowed = now - LOGIN_WINDOW_MS;
+    for (const [attemptKey, attempt] of loginAttempts) {
+      if (attempt.first < oldestAllowed) loginAttempts.delete(attemptKey);
+    }
+  }
   loginAttempts.set(key, v);
 }
 
@@ -54,12 +64,17 @@ function resetAttempts(key: string) {
   loginAttempts.delete(key);
 }
 
+function getRequestIp(request: Request) {
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return request.headers.get('x-real-ip')?.trim() || forwarded || 'unknown';
+}
+
 async function findUserByEmail(email: string): Promise<UserRecord | null> {
   // Dynamically import the server-only supabase client when actually used.
   const { supabaseAdmin } = await import('./supabase/server');
   const { data, error } = await supabaseAdmin
     .from('users')
-    .select('id, email, name, role, password_hash, email_verified, approved, requested_role')
+    .select('id, email, name, role, password_hash, email_verified, approved, requested_role, is_universal')
     // Use case-insensitive match to be more tolerant of email case differences
     .ilike('email', email)
     .single();
@@ -76,33 +91,45 @@ export const authConfig: NextAuthConfig = {
       credentials: {
         email: { label: 'Email', type: 'text' },
         password: { label: 'Password', type: 'password' },
+        alias: { label: 'Alias perangkat', type: 'text' },
       },
       async authorize(credentials, request) {
-          console.log('[NextAuth] authorize called with email:', credentials?.email);
+          const dbg = process.env.DEBUG_AUTH === '1';
+          if (dbg) console.log('[NextAuth] authorize called with email:', credentials?.email);
           
           // Basic validation + normalization
           const rawEmail = credentials?.email as string | undefined;
           const password = credentials?.password as string | undefined;
           
           if (!rawEmail || !password) {
-            console.log('[NextAuth] Missing email or password');
+            if (dbg) console.log('[NextAuth] Missing email or password');
             await logAuthEvent('warn', { event: 'authorize_missing_fields' });
             throw new Error('Email dan password harus diisi');
           }
           const email = rawEmail.trim().toLowerCase();
-          console.log('[NextAuth] Normalized email:', email);
+          if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length > 1024) {
+            throw new Error('Email atau password tidak sesuai.');
+          }
 
-          // rate-limit by normalized email (process-local)
-          const attemptKey = `login:${email}`;
-          const attempts = getAttempts(attemptKey);
-          if (attempts.count >= LOGIN_MAX_ATTEMPTS) {
-            await logAuthEvent('warn', { event: 'authorize_rate_limited', email });
+          // Limit both a single account and a source address to slow guessing.
+          const emailAttemptKey = `login:email:${email}`;
+          const requestIp = getRequestIp(request);
+          const ipAttemptKey = requestIp === 'unknown' ? null : `login:ip:${requestIp}`;
+          const emailAttempts = getAttempts(emailAttemptKey);
+          const ipAttempts = ipAttemptKey ? getAttempts(ipAttemptKey) : { count: 0, first: 0 };
+          if (emailAttempts.count >= LOGIN_MAX_ATTEMPTS || (ipAttemptKey && ipAttempts.count >= LOGIN_MAX_ATTEMPTS * 3)) {
+            await logAuthEvent('warn', { event: 'authorize_rate_limited' });
             throw new Error('Terlalu banyak percobaan login. Silakan coba lagi dalam 15 menit.');
           }
 
+          const recordFailure = () => {
+            incrementAttempts(emailAttemptKey);
+            if (ipAttemptKey) incrementAttempts(ipAttemptKey);
+          };
+
           const user = await findUserByEmail(email);
           
-          console.log('[NextAuth] User lookup result:', { 
+          if (dbg) console.log('[NextAuth] User lookup result:', { 
             found: !!user, 
             hasPassword: !!user?.password_hash,
             email_verified: user?.email_verified,
@@ -110,34 +137,33 @@ export const authConfig: NextAuthConfig = {
           });
           
           if (!user) {
-            incrementAttempts(attemptKey);
-            await logAuthEvent('warn', { event: 'authorize_user_not_found', email });
-            throw new Error(`Email "${email}" tidak terdaftar. Silakan registrasi terlebih dahulu atau periksa ejaan email Anda.`);
+            recordFailure();
+            await logAuthEvent('warn', { event: 'authorize_credentials_invalid' });
+            throw new Error('Email atau password tidak sesuai.');
           }
 
           if (!user.password_hash) {
-            incrementAttempts(attemptKey);
-            await logAuthEvent('warn', { event: 'authorize_no_password_hash', email, user_id: user.id });
-            throw new Error('Akun Anda belum memiliki password. Silakan hubungi admin untuk reset password.');
+            recordFailure();
+            await logAuthEvent('warn', { event: 'authorize_credentials_invalid' });
+            throw new Error('Email atau password tidak sesuai.');
           }
 
           // Dynamically import bcrypt to verify password first
           const bcrypt = (await import('bcryptjs')).default;
-          console.log('[NextAuth] Comparing password...');
+          if (dbg) console.log('[NextAuth] Comparing password...');
           const valid = await bcrypt.compare(password, user.password_hash as string);
-          console.log('[NextAuth] Password valid:', valid);
+          if (dbg) console.log('[NextAuth] Password valid:', valid);
           
           if (!valid) {
-            incrementAttempts(attemptKey);
-            const remainingAttempts = LOGIN_MAX_ATTEMPTS - getAttempts(attemptKey).count;
+            recordFailure();
+            const remainingAttempts = LOGIN_MAX_ATTEMPTS - getAttempts(emailAttemptKey).count;
             await logAuthEvent('warn', { 
-              event: 'authorize_bad_password', 
-              email, 
+              event: 'authorize_credentials_invalid',
               user_id: user.id,
-              attempts: getAttempts(attemptKey).count,
+              attempts: getAttempts(emailAttemptKey).count,
               remaining: remainingAttempts
             });
-            throw new Error(`Password salah! Anda masih memiliki ${remainingAttempts} percobaan lagi. Setelah ${LOGIN_MAX_ATTEMPTS} kali gagal, akun akan dikunci selama 15 menit.`);
+            throw new Error('Email atau password tidak sesuai.');
           }
 
           // Check email verification after password is correct (do NOT increment attempts for unverified)
@@ -154,8 +180,14 @@ export const authConfig: NextAuthConfig = {
             throw new Error(`NOT_APPROVED: Akun sudah diverifikasi tetapi menunggu persetujuan admin. Role diajukan: ${desired}. Silakan tunggu persetujuan.`);
           }
 
+          const sessionAlias = String(credentials?.alias || '').trim().slice(0, 80);
+          if (user.is_universal && sessionAlias.length < 2) {
+            throw new Error('ALIAS_REQUIRED: Isi alias sesi/perangkat minimal 2 karakter untuk akun universal.');
+          }
+
           // Success: reset attempts and log success
-          resetAttempts(attemptKey);
+          resetAttempts(emailAttemptKey);
+          if (ipAttemptKey) resetAttempts(ipAttemptKey);
           await logAuthEvent('info', { 
             event: 'login_success', 
             user_id: user.id, 
@@ -166,8 +198,12 @@ export const authConfig: NextAuthConfig = {
           });
 
           // Activity will be logged in signIn callback
-          const returnUser = { id: user.id, email: user.email, name: user.name ?? undefined, role: user.role ?? undefined };
-          console.log('[NextAuth] authorize SUCCESS, returning user:', returnUser);
+          const returnUser = {
+            id: user.id, email: user.email, name: user.name ?? undefined, role: user.role ?? undefined,
+            isUniversal: !!user.is_universal, sessionAlias,
+            sessionIp: getRequestIp(request), sessionUa: request.headers.get('user-agent') || null,
+          };
+          if (dbg) console.log('[NextAuth] authorize SUCCESS, returning user:', returnUser);
           return returnUser;
       },
     }),
@@ -180,16 +216,18 @@ export const authConfig: NextAuthConfig = {
   // In production, consider 15-30 minutes. For testing role changes, use 5 minutes.
   session: { 
     strategy: 'jwt', 
-    maxAge: 5 * 60, // 5 minutes - user must refresh to see role changes
-    updateAge: 60, // Update session every 60 seconds to check for role changes
+    maxAge: 12 * 60 * 60,
+    updateAge: 15 * 60, // Re-issue token every 15 minutes (was 60s → constant churn)
   },
   callbacks: {
     async signIn({ user, account, profile }) {
-      console.log('[NextAuth] signIn callback triggered:', { 
-        user: user?.email, 
-        hasUser: !!user,
-        account: account?.provider 
-      });
+      if (process.env.DEBUG_AUTH === '1') {
+        console.log('[NextAuth] signIn callback triggered:', { 
+          user: user?.email, 
+          hasUser: !!user,
+          account: account?.provider 
+        });
+      }
       
       // Log successful sign in to activity_logs
       if (user?.id && user?.email) {
@@ -209,7 +247,9 @@ export const authConfig: NextAuthConfig = {
             },
             status: 'success',
           });
-          console.log('[NextAuth] Activity logged for user:', user.email);
+          if (process.env.DEBUG_AUTH === '1') {
+            console.log('[NextAuth] Activity logged for user:', user.email);
+          }
         } catch (error) {
           console.error('[NextAuth] Failed to log activity:', error);
           // Don't block sign in if logging fails
@@ -220,25 +260,74 @@ export const authConfig: NextAuthConfig = {
       return true;
     },
     async jwt({ token, user, trigger }) {
-      console.log('[NextAuth] jwt callback:', { 
-        hasUser: !!user, 
-        trigger,
-        tokenSub: token?.sub,
-        currentRole: (token as any)?.role
-      });
-      
       // On sign in, add user data to token
       if (user && typeof token === 'object' && token !== null) {
         (token as Record<string, unknown>)['role'] = ((user as unknown) as { role?: string }).role;
-        // Ensure the user's id is preserved in the token so server APIs can access it
         (token as Record<string, unknown>)['id'] = ((user as unknown) as { id?: string }).id;
-        console.log('[NextAuth] jwt - Added user to token:', { id: user.id, role: (user as any).role });
+        (token as Record<string, unknown>)['roleCheckedAt'] = Date.now();
+        const sessionKey = crypto.randomUUID();
+        const signInUser = user as any;
+        (token as any).sessionKey = sessionKey;
+        (token as any).isUniversal = !!signInUser.isUniversal;
+        (token as any).sessionAlias = signInUser.sessionAlias || null;
+        const { createClient } = await import('@supabase/supabase-js');
+        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (!serviceKey) throw new Error('Session storage is not configured');
+        const sessionDb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+        const { error } = await sessionDb.from('app_sessions').insert({
+          user_id: signInUser.id,
+          session_key: sessionKey,
+          alias: signInUser.sessionAlias || null,
+          ip_address: signInUser.sessionIp || null,
+          user_agent: signInUser.sessionUa || null,
+          expires_at: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+        });
+        // If the session table has not been migrated yet, keep the site usable
+        // instead of logging everyone out. Other insert failures still block the
+        // token so a broken session can never be trusted.
+        if (error && !['PGRST205', '42P01'].includes(error.code || '')) {
+          (token as any).sessionInvalid = true;
+        } else if (error) {
+          console.warn('[NextAuth] app_sessions table is missing; session tracking disabled until migration is applied.');
+        }
       }
-      
-      // ALWAYS refresh role from database on EVERY jwt callback to ensure it's current
-      // This ensures role changes take effect on next page load/refresh
+
+      const sessionKey = (token as any)?.sessionKey;
+      if (!sessionKey && ((token as any)?.id || token?.sub)) (token as any).sessionInvalid = true;
+      if (sessionKey && !(token as any).sessionInvalid) {
+        try {
+          const { createClient } = await import('@supabase/supabase-js');
+          const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+          if (!serviceKey) throw new Error('Session storage is not configured');
+          const sessionDb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+          const { data: storedSession, error } = await sessionDb.from('app_sessions')
+            .select('id,last_seen_at,expires_at,revoked_at')
+            .eq('session_key', sessionKey).eq('user_id', (token as any).id || token?.sub).maybeSingle();
+          if (error) {
+            // Transient database/PostgREST error: do not punish the user with a
+            // forced logout. The next request will retry the check.
+            console.warn('[NextAuth] session check failed:', error.code || error.message);
+          } else if (!storedSession || storedSession.revoked_at || Date.now() >= new Date(storedSession.expires_at).getTime()) {
+            if (storedSession?.id && !storedSession.revoked_at) {
+              await sessionDb.from('app_sessions').update({ revoked_at: new Date().toISOString() }).eq('id', storedSession.id);
+            }
+            (token as any).sessionInvalid = true;
+          } else if (Date.now() - new Date(storedSession.last_seen_at).getTime() >= 5 * 60 * 1000) {
+            // Throttle writes: last_seen_at is audit metadata, not a heartbeat.
+            await sessionDb.from('app_sessions').update({ last_seen_at: new Date().toISOString() }).eq('id', storedSession.id);
+          }
+        } catch (error) {
+          console.warn('[NextAuth] session storage unavailable:', error instanceof Error ? error.message : 'unknown error');
+        }
+      }
+
+      // Refresh role from DB at most once per 60s (or on explicit update)
+      // Avoids a Supabase query on EVERY auth()/session/middleware call
       const userId = (token as any)?.id || token?.sub;
-      if (userId) {
+      const lastChecked = Number((token as any)?.roleCheckedAt || 0);
+      const stale = !lastChecked || Date.now() - lastChecked > 60_000;
+
+      if (userId && (trigger === 'update' || stale)) {
         try {
           const { createClient } = await import('@supabase/supabase-js');
           const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -246,60 +335,60 @@ export const authConfig: NextAuthConfig = {
           const supabase = createClient(supabaseUrl, serviceKey, {
             auth: { persistSession: false, autoRefreshToken: false }
           });
-          
+
           const { data: userData } = await supabase
             .from('users')
             .select('role, approved, email_verified')
             .eq('id', userId)
             .single();
-          
+
           if (userData?.role) {
             const oldRole = (token as any)?.role;
             (token as Record<string, unknown>)['role'] = userData.role;
             (token as Record<string, unknown>)['approved'] = userData.approved;
             (token as Record<string, unknown>)['email_verified'] = userData.email_verified;
-            
-            if (oldRole !== userData.role) {
-              console.log('[NextAuth] jwt - ROLE CHANGED in DB:', { 
-                userId, 
-                oldRole,
-                newRole: userData.role 
-              });
-            } else {
-              console.log('[NextAuth] jwt - Refreshed role from DB:', { 
-                userId, 
-                role: userData.role,
-                approved: userData.approved,
-                email_verified: userData.email_verified
-              });
+            (token as Record<string, unknown>)['roleCheckedAt'] = Date.now();
+
+            if (oldRole !== userData.role && process.env.DEBUG_AUTH === '1') {
+              console.log('[NextAuth] jwt - ROLE CHANGED:', { userId, oldRole, newRole: userData.role });
             }
+          } else {
+            (token as Record<string, unknown>)['roleCheckedAt'] = Date.now();
           }
         } catch (error) {
-          console.error('[NextAuth] jwt - Error refreshing role:', error);
+          if (process.env.DEBUG_AUTH === '1') {
+            console.error('[NextAuth] jwt - Error refreshing role:', error);
+          }
         }
       }
-      
+
       return token;
     },
     async session({ session, token }) {
-            console.log('[NextAuth] session callback:', { 
-              hasSession: !!session,
-              hasToken: !!token,
-              tokenId: (token as any)?.id 
-            });
+      if ((token as any)?.sessionInvalid) return { ...session, user: undefined } as any;
       if (session.user && typeof token === 'object' && token !== null) {
         ((session.user as unknown) as Record<string, unknown>)['role'] = (token as Record<string, unknown>)['role'];
-        // Copy id from token into session.user so server routes can use `session.user.id`
         if ((token as Record<string, unknown>)['id']) {
           ((session.user as unknown) as Record<string, unknown>)['id'] = (token as Record<string, unknown>)['id'];
-                console.log('[NextAuth] session - User in session:', { 
-                  id: (session.user as any).id, 
-                  email: session.user.email,
-                  role: (session.user as any).role 
-                });
         }
+        (session.user as any).sessionKey = (token as any).sessionKey;
+        (session.user as any).isUniversal = (token as any).isUniversal;
+        (session.user as any).sessionAlias = (token as any).sessionAlias;
       }
       return session;
+    },
+  },
+  events: {
+    async signOut(message) {
+      const token = (message as any)?.token;
+      if (token?.sessionKey) {
+        const { createClient } = await import('@supabase/supabase-js');
+        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (!serviceKey) return;
+        const sessionDb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+        await sessionDb.from('app_sessions').update({ revoked_at: new Date().toISOString() })
+          .eq('session_key', token.sessionKey).is('revoked_at', null);
+      }
     },
   },
   pages: {

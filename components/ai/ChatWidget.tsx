@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, safeJson } from '@/lib/safeFetch';
+import ChatMarkdown from '@/components/chat/ChatMarkdown';
 
 type ChatMessage = {
   role: 'user' | 'assistant' | 'system';
@@ -17,7 +18,7 @@ const ChatWidget: React.FC = () => {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [provider, setProvider] = useState<'auto'|'anthropic'|'gemini'|'openai'>('auto');
+  const [provider, setProvider] = useState<'auto'|'anthropic'|'gemini'|'openai'|'custom'>('auto');
   const endRef = useRef<HTMLDivElement>(null);
 
   // Load and save session chat to sessionStorage so it persists across navigation
@@ -30,7 +31,7 @@ const ChatWidget: React.FC = () => {
       } catch {}
     }
     const savedProvider = sessionStorage.getItem('ai_chat_provider');
-    if (savedProvider && ['auto','anthropic','gemini','openai'].includes(savedProvider)) {
+    if (savedProvider && ['auto','anthropic','gemini','openai','custom'].includes(savedProvider)) {
       setProvider(savedProvider as any);
     }
     // Ensure a stable session id per browser session (for admin pending actions)
@@ -72,6 +73,10 @@ const ChatWidget: React.FC = () => {
       });
       const json = await safeJson(res, { url: '/api/ai/chat', method: 'POST' }).catch(() => ({}));
       if (!res.ok) {
+        if (json?.reply) {
+          setMessages(prev => [...prev, { role: 'assistant', content: json.reply as string }]);
+          return;
+        }
         throw new Error(json?.error || 'Gagal memproses permintaan AI');
       }
       const reply = (json?.reply as string) || '';
@@ -116,16 +121,17 @@ const ChatWidget: React.FC = () => {
               value={provider}
               onChange={e=> setProvider(e.target.value as any)}
               className="text-xs px-2 py-1 rounded-md border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              title="Pilih penyedia AI (Auto prioritaskan Anthropic)"
+              title="Pilih penyedia AI (Auto memakai Custom bila dikonfigurasi)"
             >
-              <option value="auto">Auto (Anthropic)</option>
+              <option value="auto">Auto (Smart Pick)</option>
+              <option value="custom">Custom AI (Base Link)</option>
               <option value="anthropic">Anthropic</option>
               <option value="gemini">Gemini</option>
               <option value="openai">OpenAI</option>
             </select>
           </div>
 
-          <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+          <div className="flex-1 overflow-y-auto space-y-3 pr-1">
             {messages.filter(m => m.role !== 'system').length === 0 && (
               <div className="text-xs text-neutral-500">
                 Tanyakan apapun seputar OSIS: kegiatan, anggota, sekbid, proker, pengumuman, dan konten halaman.
@@ -134,12 +140,12 @@ const ChatWidget: React.FC = () => {
             {messages.filter(m => m.role !== 'system').map((m, idx) => (
               <div key={idx} className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
                 <div className={
-                  'max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ' +
+                  'max-w-[85%] rounded-lg px-3 py-2.5 text-sm whitespace-pre-wrap break-words leading-relaxed ' +
                   (m.role === 'user'
                     ? 'bg-blue-600 text-white'
                     : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100')
                 }>
-                  {m.content}
+                  {m.role === 'assistant' ? <ChatMarkdown text={m.content} /> : m.content}
                 </div>
               </div>
             ))}

@@ -5,10 +5,17 @@ import { supabase } from './supabase/client';
 // Cache for page content
 let contentCache: Record<string, string> | null = null;
 let cacheTimestamp = 0;
-const CACHE_TTL = 60 * 1000; // 1 minute
+// Keep the client copy short-lived so edits from another admin session appear quickly.
+const CACHE_TTL = 5 * 1000;
 
 // In-flight promise dedup - prevents parallel identical queries
 let inFlightPromise: Promise<Record<string, string>> | null = null;
+
+/** Drop client cache after admin saves so the next fetch is fresh. */
+export function invalidatePageContentCache() {
+  contentCache = null;
+  cacheTimestamp = 0;
+}
 
 /**
  * Fetch all page_content from DB (with caching + in-flight dedup)
@@ -28,7 +35,8 @@ async function fetchAllContent(): Promise<Record<string, string>> {
       const { data, error } = await supabase
         .from('page_content')
         .select('page_key, content')
-        .eq('published', true);
+        .eq('published', true)
+        .abortSignal(AbortSignal.timeout(5000));
 
       if (error || !data) {
         console.warn('[pageContent] Fetch error:', error?.message);

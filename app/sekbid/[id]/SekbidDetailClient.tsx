@@ -10,7 +10,8 @@ import { useTranslation } from '@/hooks/useTranslation';
 
 interface Proker {
   id: string;
-  title: string;
+  title?: string;
+  nama?: string;
   description: string | null;
   sekbid_id: number | null;
   start_date: string | null;
@@ -27,6 +28,7 @@ export default function SekbidDetailClient({ sekbidId }: SekbidDetailClientProps
   const { t } = useTranslation();
   const [prokerList, setProkerList] = useState<Proker[]>([]);
   const [loading, setLoading] = useState(true);
+  const [sekbidMeta, setSekbidMeta] = useState<{ name: string; description: string | null; color: string | null; icon: string | null } | null>(null);
 
   const STATUS_CONFIG = {
     planned: { label: t('proker.statusPlanned'), icon: FaClock, color: 'text-gray-700', bg: 'bg-gray-100', ring: 'ring-gray-300' },
@@ -37,11 +39,32 @@ export default function SekbidDetailClient({ sekbidId }: SekbidDetailClientProps
 
   const sekbidInfo = getSekbidIcon(sekbidId);
   const Icon = sekbidInfo?.icon;
+  const displayName = (sekbidMeta?.name || '').trim() || sekbidInfo?.name || `Sekbid ${sekbidId}`;
+  const displayDescription = (sekbidMeta?.description || '').trim() || sekbidInfo?.description || '';
 
-  useEffect(() => { 
-    if (sekbidId) {
-      fetchProker();
-    }
+  useEffect(() => {
+    if (!sekbidId) return;
+    let cancelled = false;
+    fetchProker();
+    (async () => {
+      try {
+        const { cachedGetJson } = await import('@/lib/clientCache');
+        const data = await cachedGetJson<any>('/api/sekbid');
+        if (cancelled) return;
+        const row = (data.sekbid || []).find((s: { id: number }) => s.id === sekbidId);
+        if (row) {
+          setSekbidMeta({
+            name: row.name || '',
+            description: row.description || null,
+            color: row.color || null,
+            icon: row.icon || null,
+          });
+        }
+      } catch {
+        // fallback to hardcoded icon map only
+      }
+    })();
+    return () => { cancelled = true; };
   }, [sekbidId]);
 
   const fetchProker = async () => {
@@ -99,11 +122,13 @@ export default function SekbidDetailClient({ sekbidId }: SekbidDetailClientProps
                 )}
                 <div>
                   <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-gray-900 dark:text-white mb-3 sm:mb-4">
-                    Sekbid {sekbidId}: {sekbidInfo?.name}
+                    {displayName}
                   </h1>
-                  <p className="text-base sm:text-lg lg:text-xl text-gray-600 dark:text-gray-300">
-                    {sekbidInfo?.description}
-                  </p>
+                  {displayDescription && (
+                    <p className="text-base sm:text-lg lg:text-xl text-gray-600 dark:text-gray-300">
+                      {displayDescription}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -135,11 +160,13 @@ export default function SekbidDetailClient({ sekbidId }: SekbidDetailClientProps
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8">
                 {prokerList.map((program, idx) => {
-                  const statusInfo = STATUS_CONFIG[program.status];
-                  const StatusIcon = statusInfo.icon;
+                  const statusInfo = STATUS_CONFIG[program.status] || STATUS_CONFIG.planned;
+                    const StatusIcon = statusInfo.icon;
+                    const programTitle =
+                      (program.title || program.nama || '').trim() || 'Program Kerja';
 
-                  return (
-                    <AnimatedSection key={program.id} delay={0.05 * idx}>
+                    return (
+                      <AnimatedSection key={program.id} delay={0.05 * idx}>
                       <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-300 overflow-hidden group border-2 border-gray-100 dark:border-gray-700">
                         {/* Status Header */}
                         <div className={`${statusInfo.bg} ${statusInfo.color} px-6 py-3 flex items-center justify-between`}>
@@ -153,7 +180,7 @@ export default function SekbidDetailClient({ sekbidId }: SekbidDetailClientProps
                         {/* Content */}
                         <div className="p-6">
                           <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-4 group-hover:text-yellow-600 dark:group-hover:text-yellow-400 transition-colors">
-                            {program.title}
+                            {programTitle}
                           </h3>
                           
                           {program.description && (

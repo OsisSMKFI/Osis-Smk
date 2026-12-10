@@ -1,12 +1,7 @@
 // app/api/attendance/biometric/webauthn/register-verify/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+import { supabaseAdmin as supabase } from '@/lib/supabase/server';
 
 /**
  * Verify registration and store credential
@@ -92,7 +87,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify origin
-    const expectedOrigin = process.env.NEXT_PUBLIC_APP_URL || 'https://osissmktest.biezz.my.id';
+    const expectedOrigin = process.env.NEXT_PUBLIC_APP_URL || 'https://osissmkfi.biezz.my.id';
     if (clientData.origin !== expectedOrigin) {
       console.warn('[WebAuthn] Origin mismatch:', clientData.origin, 'vs', expectedOrigin);
       // Don't fail on origin mismatch in development

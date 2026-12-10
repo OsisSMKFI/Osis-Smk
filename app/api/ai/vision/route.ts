@@ -1,12 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { auth } from '@/lib/auth';
 import { getAIGatewayStatus } from '@/lib/vercel/ai-gateway';
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+import { fetchUserRole, supabaseAdmin } from '@/lib/supabase/server';
 
 /**
  * Clean up AI response for better readability
@@ -82,9 +77,17 @@ function sanitizePublicVision(text: string): string {
 
 export async function POST(req: NextRequest) {
   try {
+    const contentLength = Number(req.headers.get('content-length') || 0);
+    if (contentLength > 16 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Ukuran permintaan terlalu besar.' }, { status: 413 });
+    }
     // Determine user role for sanitization decision
     const session = await auth();
-    const role = (session?.user as any)?.role as string | undefined;
+    if (!session?.user?.id) return NextResponse.json({ error: 'Login diperlukan' }, { status: 401 });
+    const role = await fetchUserRole(session.user.id) || undefined;
+    if (!['super_admin', 'admin', 'osis', 'guru'].includes(role || '')) {
+      return NextResponse.json({ error: 'Fitur analisis visual tidak tersedia untuk role ini.' }, { status: 403 });
+    }
     const isAdmin = role === 'admin' || role === 'super_admin';
     const isPublic = !isAdmin;
     const maybeSanitize = (txt: string) => isPublic ? sanitizePublicVision(txt) : txt;
@@ -122,16 +125,14 @@ export async function POST(req: NextRequest) {
       supabaseAdmin.from('members').select('*').eq('is_active', true),
       supabaseAdmin.from('sekbid').select('*'),
       supabaseAdmin.from('posts').select('*').eq('status', 'published').order('created_at', { ascending: false }).limit(10),
-      supabaseAdmin.from('events').select('*').order('event_date', { ascending: false }).limit(10),
-      supabaseAdmin.from('announcements').select('*').eq('is_active', true).order('created_at', { ascending: false }).limit(10),
-      supabaseAdmin.from('program_kerja').select('*').order('target_date', { ascending: false }).limit(10),
-      supabaseAdmin.from('gallery').select('*').order('uploaded_at', { ascending: false }).limit(20)
+      supabaseAdmin.from('events').select('*').neq('status', 'cancelled').order('event_date', { ascending: false }).limit(10),
+      supabaseAdmin.from('announcements').select('*').eq('published', true).or(`expires_at.is.null,expires_at.gte.${new Date().toISOString()}`).order('created_at', { ascending: false }).limit(10),
+      supabaseAdmin.from('program_kerja').select('*').order('created_at', { ascending: false }).limit(10),
+      supabaseAdmin.from('gallery').select('*').order('created_at', { ascending: false }).limit(20)
     ]);
 
     const sekbidMap: Record<number, any> = {};
     sekbid?.forEach(s => { sekbidMap[s.id] = s; });
-    // Allowed active sekbid IDs (can be expanded later via admin panel)
-    const allowedSekbid = new Set([1,2,3,4,5,6]);
 
     // Build COMPLETE database context
     let knowledgeBase = '';
@@ -141,10 +142,9 @@ export async function POST(req: NextRequest) {
     if (members && members.length > 0) {
       members.forEach(m => {
         const memberName = m.name || m.nama;
-        let memberSekbid = m.sekbid_id ? sekbidMap[m.sekbid_id]?.name : 'Belum ada sekbid';
-        if (m.sekbid_id && !allowedSekbid.has(m.sekbid_id)) {
-          memberSekbid = `Sekbid ID ${m.sekbid_id} (NON-AKTIF / DI LUAR 1-6)`;
-        }
+        let memberSekbid = m.sekbid_id
+          ? (sekbidMap[m.sekbid_id]?.name || `Sekbid ID ${m.sekbid_id}`)
+          : 'Belum ada sekbid';
         // Clean role: extract "Anggota" from "Anggota Sekbid X"
         let memberRole = m.role || m.jabatan || 'Anggota';
         if (/Anggota Sekbid \d+/.test(memberRole)) {
@@ -167,15 +167,11 @@ export async function POST(req: NextRequest) {
       });
     }
     
-    // 2. SEKBID DATA (only active 1-6 shown, extras flagged)
-    knowledgeBase += '\n\n📂 SEKSI BIDANG (SEKBID) AKTIF (1-6):\n';
-    sekbid?.filter(s => allowedSekbid.has(s.id)).forEach(s => {
+    // 2. SEKBID DATA (all rows from admin DB)
+    knowledgeBase += '\n\n📂 SEKSI BIDANG (SEKBID) DARI DATABASE:\n';
+    sekbid?.forEach(s => {
       knowledgeBase += `• [${s.id}] ${s.name}: ${s.description || 'Tidak ada deskripsi'}\n`;
     });
-    const inactiveSekbid = sekbid?.filter(s => !allowedSekbid.has(s.id));
-    if (inactiveSekbid && inactiveSekbid.length) {
-      knowledgeBase += '\n⚠️ Sekbid non-aktif / arsip (disembunyikan dari identifikasi): ' + inactiveSekbid.map(s => s.id).join(', ') + '\n';
-    }
     
     // 3. RECENT POSTS
     knowledgeBase += '\n\n📰 BERITA TERBARU:\n';

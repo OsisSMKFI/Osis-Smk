@@ -1,12 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
+import { supabaseAdmin as supabase } from '@/lib/supabase/server';
 import { logActivity, getIpAddress, parseUserAgent } from '@/lib/activity-logger';
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-  process.env.SUPABASE_SERVICE_ROLE_KEY || ''
-);
 
 export async function POST(
   request: NextRequest,
@@ -30,17 +25,29 @@ export async function POST(
 
     if (existingLike) {
       // Unlike
-      await supabase
+      const { error: unlikeErr } = await supabase
         .from('comment_likes')
         .delete()
         .eq('comment_id', commentId)
         .eq('user_id', userId);
+      if (unlikeErr) {
+        return NextResponse.json(
+          { error: 'Gagal membatalkan like', details: unlikeErr.message },
+          { status: 500 }
+        );
+      }
       liked = false;
     } else {
       // Like
-      await supabase
+      const { error: likeErr } = await supabase
         .from('comment_likes')
         .insert([{ comment_id: commentId, user_id: userId }]);
+      if (likeErr) {
+        return NextResponse.json(
+          { error: 'Gagal menyukai komentar', details: likeErr.message },
+          { status: 500 }
+        );
+      }
       liked = true;
     }
 

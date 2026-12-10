@@ -1,19 +1,8 @@
 // app/api/errors/log/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
-
-// Use service role client for admin operations
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false
-    }
-  }
-);
+import { supabaseAdmin } from '@/lib/supabase/server';
+import { analyzeErrorRuleBased, buildAiAnalysisPayload } from '@/lib/errorAnalysis';
 
 /**
  * LOG ERROR - Called from client or server
@@ -64,39 +53,76 @@ export async function POST(request: NextRequest) {
                      'unknown';
     const userAgent = request.headers.get('user-agent') || '';
 
-    // AI Analysis
-    const aiAnalysis = await analyzeErrorWithAI({
-      errorType,
-      severity,
+    // AI Analysis (rule-based, ringan — tanpa LLM/network)
+    const analysis = analyzeErrorRuleBased({
       message,
-      stackTrace,
+      stack: stackTrace,
+      errorType,
       errorCode,
-      metadata
+      statusCode: responseStatus,
     });
+    const aiAnalysis = {
+      riskLevel: analysis.riskLevel,
+      category: analysis.category,
+      suggestions: analysis.suggestions.map((s) => `${s.action}: ${s.details}`),
+      autoFixable: analysis.autoFixable,
+      autoFixCode: analysis.autoFixCode,
+      suggestedSeverity: severity || analysis.severity,
+      panel: buildAiAnalysisPayload(analysis),
+    };
+
+    // Anti-loop: maks 20 laporan/menit per instance server.
+    // Kalau ada client/script yang spam error, sisanya hanya masuk console.
+    const rl = ((globalThis as any).__errorLogRate ||= { ts: Date.now(), n: 0 });
+    if (Date.now() - rl.ts > 60000) { rl.ts = Date.now(); rl.n = 0; }
+    rl.n++;
+    if (rl.n > 20) {
+      return NextResponse.json({
+        success: true,
+        data: {
+          errorId: 'rate-limited',
+          logged: 'console',
+          aiAnalysis,
+          warning: 'Rate limit anti-loop aktif (lebih dari 20 error/menit) — hanya dicatat ke console'
+        }
+      });
+    }
 
     // Try to check for duplicates (skip if table doesn't exist)
-    let existingError = null;
+    let existingError: any = null;
+    let dupStatus = 'unknown';
     try {
-      const { data } = await supabaseAdmin
+      const { data, error: dupErr } = await supabaseAdmin
         .from('error_logs')
-        .select('*')
+        // id saja — select(*) ikut memvalidasi semua kolom terhadap schema
+        // cache PostgREST dan gagal setelah ALTER (kolom baru belum masuk cache)
+        .select('id')
         .eq('message', message)
         .eq('error_type', errorType)
         .gte('created_at', new Date(Date.now() - 3600000).toISOString())
-        .is('deleted_at', null)
         .maybeSingle(); // Use maybeSingle to avoid error on 0 rows
 
+      if (dupErr) {
+        dupStatus = `ERR:${dupErr.code || ''}:${(dupErr.message || '').slice(0, 120)}`;
+        throw dupErr;
+      }
+      dupStatus = data ? `row:${data.id}` : 'empty';
       existingError = data;
 
       if (existingError) {
-        // Update occurrence count
-        await supabaseAdmin
-          .from('error_logs')
-          .update({
-            occurrence_count: (existingError.occurrence_count || 0) + 1,
-            last_occurred_at: new Date().toISOString()
-          })
-          .eq('id', existingError.id);
+        // Update occurrence count — gagal pun tidak apa-apa, yang penting
+        // duplikat TIDAK dibuat row baru (return duplicate di bawah)
+        try {
+          await supabaseAdmin
+            .from('error_logs')
+            .update({
+              occurrence_count: (existingError.occurrence_count || 0) + 1,
+              last_occurred_at: new Date().toISOString()
+            })
+            .eq('id', existingError.id);
+        } catch (updErr: any) {
+          console.warn('[Error Log] occurrence update skipped:', updErr?.message);
+        }
 
         console.log('[Error Log] ✅ Updated existing error:', existingError.id);
 
@@ -105,6 +131,7 @@ export async function POST(request: NextRequest) {
           data: {
             errorId: existingError.id,
             duplicate: true,
+            dupCheck: dupStatus,
             aiAnalysis
           }
         });
@@ -114,59 +141,103 @@ export async function POST(request: NextRequest) {
       console.warn('[Error Log] ⚠️ Cannot check duplicates:', checkError.message);
     }
 
-    // Try to insert new error log (gracefully handle if table doesn't exist)
+    // Try to insert new error log — loop strip kolom yang ditolak DB
+    // (error_logs versi lama mungkin belum punya kolom tertentu)
     let errorLog = null;
     try {
-      const { data, error: insertError } = await supabaseAdmin
-        .from('error_logs')
-        .insert({
-          error_type: errorType,
-          severity: severity || aiAnalysis.suggestedSeverity,
-          message,
-          stack_trace: stackTrace,
-          error_code: errorCode,
-          user_id: userId,
-          user_email: userEmail,
-          user_role: userRole,
-          page_url: pageUrl,
-          api_endpoint: apiEndpoint,
-          request_method: requestMethod,
-          request_body: requestBody,
-          response_status: responseStatus,
-          environment: environment || 'production',
-          browser,
-          os,
-          device_type: deviceType,
-          ip_address: ipAddress,
-          user_agent: userAgent,
-          ai_analyzed: true,
-          ai_risk_level: aiAnalysis.riskLevel,
-          ai_category: aiAnalysis.category,
-          ai_suggestions: aiAnalysis.suggestions,
-          auto_fixable: aiAnalysis.autoFixable,
-          metadata,
-          first_occurred_at: new Date().toISOString(),
-          last_occurred_at: new Date().toISOString()
-        })
-        .select()
-        .maybeSingle();
+      let insertPayload: any = {
+        error_type: errorType,
+        severity: severity || aiAnalysis.suggestedSeverity,
+        message,
+        stack_trace: stackTrace,
+        error_code: errorCode,
+        user_id: userId,
+        user_email: userEmail,
+        user_role: userRole,
+        page_url: pageUrl,
+        api_endpoint: apiEndpoint,
+        request_method: requestMethod,
+        request_body: requestBody,
+        response_status: responseStatus,
+        environment: environment || 'production',
+        browser,
+        os,
+        device_type: deviceType,
+        ip_address: ipAddress,
+        user_agent: userAgent,
+        ai_analyzed: true,
+        ai_risk_level: aiAnalysis.riskLevel,
+        ai_category: aiAnalysis.category,
+        ai_suggestions: aiAnalysis.suggestions,
+        ai_analysis: aiAnalysis.panel,
+        fix_status: 'analyzed',
+        auto_fixable: aiAnalysis.autoFixable,
+        metadata,
+        first_occurred_at: new Date().toISOString(),
+        last_occurred_at: new Date().toISOString()
+      };
 
-      if (insertError) {
-        console.error('[Error Log] ⚠️ Insert error:', insertError.message);
-        // Don't throw - just log to console instead
+      let insertError: any = null;
+      let lastAttempt = -1;
+      let strayColumn: string | null = null;
+      // Batas = jumlah kolom payload (~30) — tabel versi lama bisa kehilangan
+      // banyak kolom sekaligus; strip satu per satu sampai insert masuk.
+      for (let attempt = 0; attempt < 40; attempt++) {
+        lastAttempt = attempt;
+        const res = await supabaseAdmin
+          .from('error_logs')
+          .insert([insertPayload])
+          // RETURNING id saja — select(*) ikut memvalidasi SEMUA kolom tabel
+          // terhadap schema cache PostgREST (basi setelah ALTER) dan gagal
+          // dengan "Could not find the 'x' column in the schema cache"
+          .select('id')
+          .maybeSingle();
+        if (!res.error) {
+          // SUKSES — res.data bisa null pada insert tertentu, tetap dianggap masuk DB
+          errorLog = res.data || { id: null };
+          break;
+        }
+        insertError = res.error;
+        const msg = insertError.message || '';
+        const colMatch = msg.match(/'([^']+)' column/) || msg.match(/column "([^"]+)"/);
+        const unknownCol =
+          insertError.code === 'PGRST204' ||
+          insertError.code === '42703' ||
+          /Could not find the '[^']+' column|schema cache/i.test(msg);
+        if (colMatch && colMatch[1] in insertPayload && (unknownCol || !insertError.code)) {
+          console.warn('[Error Log] Column rejected, dropping:', colMatch[1]);
+          delete insertPayload[colMatch[1]];
+          continue;
+        }
+        // Error menyebut kolom yang TIDAK ada di payload (mis. dari jalur
+        // RETURNING / validasi cache) — coba insert tanpa select sama sekali.
+        if (colMatch && unknownCol) {
+          strayColumn = colMatch[1];
+          const res2 = await supabaseAdmin.from('error_logs').insert([insertPayload]);
+          if (!res2.error) {
+            errorLog = { id: null };
+            break;
+          }
+          insertError = res2.error;
+        }
+        break;
+      }
+
+      if (!errorLog) {
+        console.error('[Error Log] ⚠️ Insert error:', insertError?.message);
         console.log('[Error Log] 📋 Logged to console only (DB unavailable)');
-        
+
         return NextResponse.json({
           success: true,
           data: {
             errorId: 'console-only',
             logged: 'console',
-            aiAnalysis
+            aiAnalysis,
+            warning: `attempt=${lastAttempt} keys=[${Object.keys(insertPayload).join(',')}] stray=${strayColumn || '-'} ${insertError?.code || 'nocode'}: ${insertError?.message?.slice(0, 200)}`.trim()
           }
         });
       }
 
-      errorLog = data;
       console.log('[Error Log] ✅ Created new error log:', errorLog?.id);
     } catch (dbError: any) {
       // Database error - log to console only
@@ -185,7 +256,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Auto-fix if applicable and we have an error log ID
-    if (errorLog && aiAnalysis.autoFixable && aiAnalysis.autoFixCode) {
+    if (errorLog?.id && aiAnalysis.autoFixable && aiAnalysis.autoFixCode) {
       try {
         const fixResult = await applyAutoFix(errorLog.id, aiAnalysis.autoFixCode);
         
@@ -211,7 +282,8 @@ export async function POST(request: NextRequest) {
         errorId: errorLog?.id || 'console-only',
         aiAnalysis,
         autoFixApplied: aiAnalysis.autoFixable,
-        logged: errorLog ? 'database' : 'console'
+        logged: errorLog ? 'database' : 'console',
+        dupCheck: dupStatus
       }
     });
 
@@ -227,100 +299,6 @@ export async function POST(request: NextRequest) {
       }
     });
   }
-}
-
-/**
- * AI Error Analysis
- */
-async function analyzeErrorWithAI(error: any) {
-  const { errorType, severity, message, stackTrace, errorCode } = error;
-
-  let riskLevel: 'low' | 'medium' | 'high' | 'critical' = 'medium';
-  let category = 'bug';
-  const suggestions: string[] = [];
-  let autoFixable = false;
-  let autoFixCode = null;
-  let suggestedSeverity = severity;
-
-  // 1. Analyze error type
-  if (errorType === 'authentication_error' || errorType === 'authorization_error') {
-    riskLevel = 'high';
-    category = 'security';
-    suggestions.push('Verify user credentials and permissions');
-    suggestions.push('Check for brute force attempts');
-  }
-
-  // 2. Analyze message patterns
-  if (message?.includes('CORS') || message?.includes('cross-origin')) {
-    riskLevel = 'medium';
-    category = 'configuration';
-    autoFixable = true;
-    autoFixCode = 'ADD_CORS_HEADER';
-    suggestions.push('Auto-fix: Add CORS headers to response');
-  }
-
-  if (message?.includes('timeout') || message?.includes('ETIMEDOUT')) {
-    riskLevel = 'medium';
-    category = 'performance';
-    autoFixable = true;
-    autoFixCode = 'RETRY_WITH_BACKOFF';
-    suggestions.push('Auto-fix: Retry with exponential backoff');
-  }
-
-  if (message?.includes('404') || message?.includes('Not Found')) {
-    riskLevel = 'low';
-    category = 'user_error';
-    suggestions.push('Check if resource exists');
-    suggestions.push('Verify URL is correct');
-  }
-
-  if (message?.includes('500') || message?.includes('Internal Server Error')) {
-    riskLevel = 'critical';
-    category = 'bug';
-    suggestions.push('Investigate server logs immediately');
-    suggestions.push('Check database connection');
-  }
-
-  if (message?.includes('memory') || message?.includes('heap')) {
-    riskLevel = 'critical';
-    category = 'performance';
-    suggestions.push('Memory leak detected - restart server');
-    suggestions.push('Optimize memory-intensive operations');
-  }
-
-  if (message?.includes('SQL') || message?.includes('database')) {
-    riskLevel = 'high';
-    category = 'database';
-    suggestions.push('Check database query syntax');
-    suggestions.push('Verify RLS policies');
-  }
-
-  // 3. Analyze stack trace
-  if (stackTrace?.includes('node_modules')) {
-    suggestions.push('Third-party library error - check for updates');
-  }
-
-  if (stackTrace?.includes('auth') || stackTrace?.includes('session')) {
-    riskLevel = 'high';
-    category = 'security';
-  }
-
-  // 4. Auto-suggest severity
-  if (!severity) {
-    if (riskLevel === 'critical') suggestedSeverity = 'critical';
-    else if (riskLevel === 'high') suggestedSeverity = 'high';
-    else if (riskLevel === 'low') suggestedSeverity = 'low';
-    else suggestedSeverity = 'medium';
-  }
-
-  return {
-    riskLevel,
-    category,
-    suggestions,
-    autoFixable,
-    autoFixCode,
-    suggestedSeverity
-  };
 }
 
 /**

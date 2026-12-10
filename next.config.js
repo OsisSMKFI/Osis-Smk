@@ -2,6 +2,15 @@ const path = require('path');
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Legacy sekbid slugs → dynamic admin-driven route /sekbid/{id}
+  async redirects() {
+    return [
+      { source: '/sekbid/sekbid-:id', destination: '/sekbid/:id', permanent: true },
+      { source: '/sekbid/sekbid/:id', destination: '/sekbid/:id', permanent: true },
+      { source: '/sekbid/sekbid', destination: '/sekbid', permanent: true },
+    ];
+  },
+
   // Exclude dev-server from Next.js compilation
   webpack: (config, { isServer }) => {
     config.watchOptions = {
@@ -11,10 +20,15 @@ const nextConfig = {
     return config;
   },
   
-  // Force new build ID to invalidate all caches
+  // Stable build ID: only change when GIT_SHA/VERCEL_GIT_COMMIT_SHA changes
+  // (Date.now() forced every deploy to invalidate all client caches)
   generateBuildId: async () => {
-    // Use timestamp to ensure unique build ID every time
-    return `build-${Date.now()}-${Math.random().toString(36).substring(7)}`;
+    const sha =
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      process.env.GIT_SHA ||
+      process.env.NEXT_PUBLIC_BUILD_ID;
+    if (sha) return `build-${sha.slice(0, 12)}`;
+    return 'build-stable';
   },
   
   // Turbopack configuration with absolute path to avoid warnings
@@ -93,7 +107,7 @@ const nextConfig = {
   // Experimental features consolidated (avoid duplicate keys)
   experimental: {
     serverActions: { bodySizeLimit: '50mb' },
-    optimizePackageImports: ['react-icons', 'framer-motion'],
+    optimizePackageImports: ['react-icons', 'framer-motion', 'lucide-react', 'date-fns'],
   },
   // NOTE: The former `api.bodyParser.sizeLimit` key is not valid in Next 15.
   // For custom limits, use route-level: export const config = { api: { bodyParser: { sizeLimit: '50mb' } } }

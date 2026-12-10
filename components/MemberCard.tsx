@@ -163,7 +163,7 @@ const MemberCard: React.FC<MemberCardProps> = ({ member, isLeader = false, delay
           <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400 mb-4">
             <span className="flex items-center">
               <i className="fas fa-calendar mr-1"></i>
-              2024-2025
+              2026-2027
             </span>
             <span className="flex items-center">
               <i className="fas fa-star mr-1"></i>

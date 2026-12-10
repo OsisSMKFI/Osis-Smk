@@ -3,7 +3,7 @@
 import { useSession } from 'next-auth/react';
 import { redirect } from 'next/navigation';
 import { useState, useEffect, useCallback } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase/client';
 import { uploadWithProgressSmart } from '@/lib/client/uploadWithProgress';
 import ImageUploadField from '@/components/ImageUploadField';
 import { LoadingSection } from '@/components/ui/LoadingSpinner';
@@ -18,9 +18,11 @@ interface User {
   kelas?: string | null;
   nik?: string | null;
   nisn?: string | null;
+  no_induk?: string | null;
   requested_role?: string | null;
   role: string;
   is_active: boolean;
+  is_universal?: boolean;
   rejected?: boolean;
   rejection_reason?: string | null;
   email_verified?: boolean;
@@ -79,6 +81,13 @@ const ROLE_CONFIG = {
     textColor: 'text-gray-700 dark:text-gray-300',
     icon: FaUserCheck,
   },
+  editor: {
+    label: 'Editor',
+    color: 'from-teal-500 to-cyan-600',
+    bgColor: 'bg-teal-50 dark:bg-teal-900/20',
+    textColor: 'text-teal-700 dark:text-teal-300',
+    icon: FaEdit,
+  },
   viewer: {
     label: 'Viewer',
     color: 'from-gray-400 to-gray-500',
@@ -86,13 +95,23 @@ const ROLE_CONFIG = {
     textColor: 'text-gray-700 dark:text-gray-300',
     icon: FaUserCheck,
   },
+  pending: {
+    label: 'Menunggu Persetujuan',
+    color: 'from-amber-500 to-orange-600',
+    bgColor: 'bg-amber-50 dark:bg-amber-900/20',
+    textColor: 'text-amber-700 dark:text-amber-300',
+    icon: FaClock,
+  },
 } as const;
 
 export default function UsersPage() {
   const { data: session, status } = useSession();
   // STRICT: Only super_admin, admin, osis can access admin users panel
   const role = ((session?.user as any)?.role || '').toLowerCase();
-  const canAccessAdminPanel = ['super_admin','admin','osis'].includes(role);
+  const canAccessAdminPanel = ['super_admin','admin'].includes(role);
+  // Creating, editing, dan menghapus akun tetap super admin saja. Admin hanya
+  // membaca daftar dan menyetujui akun pending lewat /admin/users/pending.
+  const canManageUsers = role === 'super_admin';
   const [items, setItems] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [fallbackMode, setFallbackMode] = useState(false);
@@ -109,18 +128,15 @@ export default function UsersPage() {
     kelas: '',
     nik: '',
     nisn: '',
+    no_induk: '',
     instagram_username: '',
     role: 'siswa',
     password: '',
     is_active: true,
+    is_universal: false,
     profile_image: '',
     new_password: '' // For edit mode password change
   });
-
-  // Create Supabase client (browser) for realtime & lightweight fetches
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const supabaseAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  const supabase = createClient(supabaseUrl, supabaseAnon, { auth: { persistSession: false, autoRefreshToken: false } });
 
   const fetchData = useCallback(async () => {
     try {
@@ -142,13 +158,8 @@ export default function UsersPage() {
       }
       
       const data = await response.json();
-      console.log('[Admin Users] Raw response:', data);
-      console.log('[Admin Users] Is array?', Array.isArray(data));
-      console.log('[Admin Users] Data length:', Array.isArray(data) ? data.length : (data.users?.length || 0));
-      
       // Handle both array and object response formats
       const list = Array.isArray(data) ? data : (data.users || []);
-      console.log('[Admin Users] Final list:', list.length, 'users');
       
       if (list.length === 0) {
         console.warn('[Admin Users] No users returned from API');
@@ -185,7 +196,6 @@ export default function UsersPage() {
     const channel = supabase.channel('users-admin-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, payload => {
         try {
-          console.log('[Realtime users] Event:', payload.eventType, payload);
           setItems(prev => {
             const event = payload.eventType;
             const newRow: any = payload.new ?? payload.old;
@@ -200,8 +210,10 @@ export default function UsersPage() {
               name: newRow.name ?? null,
               nickname: newRow.nickname ?? null,
               unit_sekolah: newRow.unit_sekolah ?? null,
+              kelas: newRow.kelas ?? null,
               nik: newRow.nik ?? null,
               nisn: newRow.nisn ?? null,
+              no_induk: newRow.no_induk ?? null,
               requested_role: newRow.requested_role ?? null,
               role: (newRow.role || 'osis'),
               is_active: !!newRow.approved,
@@ -259,25 +271,35 @@ export default function UsersPage() {
         ? `/api/admin/users/${editingId}` 
         : '/api/admin/users';
       const method = editingId ? 'PUT' : 'POST';
-      
-      console.log('[Admin Users] Submitting form:', { editingId, is_active: formData.is_active });
+      const editedUser = editingId ? items.find((item) => item.id === editingId) : undefined;
+      const shouldApprovePending = !!editedUser && editedUser.role === 'pending' && !editedUser.rejected && formData.is_active;
+      const editPayload = editingId ? {
+        name: formData.name,
+        nickname: formData.nickname,
+        unit_sekolah: formData.unit_sekolah,
+        kelas: formData.kelas,
+        nik: formData.nik,
+        nisn: formData.nisn,
+        no_induk: formData.no_induk,
+        instagram_username: formData.instagram_username,
+        ...(formData.role !== (() => {
+          const current = editedUser;
+          return current?.role === 'pending'
+            ? current.requested_role || 'siswa'
+            : current?.role || 'siswa';
+        })() ? { role: formData.role } : {}),
+        // Pending accounts must go through the approval endpoint so their
+        // requested role is promoted together with the approval state.
+        is_active: shouldApprovePending ? false : formData.is_active,
+        is_universal: formData.is_universal,
+        profile_image: formData.profile_image,
+        password: formData.new_password || undefined,
+      } : formData;
       
       const response = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editingId ? {
-          name: formData.name,
-          nickname: formData.nickname,
-          unit_sekolah: formData.unit_sekolah,
-          kelas: formData.kelas,
-          nik: formData.nik,
-          nisn: formData.nisn,
-          instagram_username: formData.instagram_username,
-          role: formData.role,
-          is_active: formData.is_active,
-          profile_image: formData.profile_image,
-          password: formData.new_password || undefined // Only send if provided
-        } : formData)
+        body: JSON.stringify(editPayload)
       });
 
       const result = await response.json();
@@ -286,8 +308,18 @@ export default function UsersPage() {
         throw new Error(result.error || 'Failed to save');
       }
 
-      console.log('[Admin Users] Save success:', result);
-      
+      if (shouldApprovePending && editingId) {
+        const approvalResponse = await fetch('/api/admin/users', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: editingId }),
+        });
+        const approvalResult = await approvalResponse.json();
+        if (!approvalResponse.ok) {
+          throw new Error(`Data user tersimpan, tetapi persetujuan gagal: ${approvalResult.error || 'coba lagi'}`);
+        }
+      }
+
       // Optimistic update - immediately update local state
       if (editingId && result.data) {
         setItems(prev => prev.map(item => 
@@ -326,10 +358,12 @@ export default function UsersPage() {
         kelas: '',
         nik: '',
         nisn: '',
+        no_induk: '',
         instagram_username: '',
         role: 'siswa',
         password: '',
         is_active: true,
+        is_universal: false,
         profile_image: '',
         new_password: ''
       });
@@ -349,10 +383,14 @@ export default function UsersPage() {
       kelas: item.kelas || '',
       nik: item.nik || '',
       nisn: item.nisn || '',
+      no_induk: item.no_induk || '',
       instagram_username: (item as any).instagram_username || '',
-      role: item.role,
+      role: item.role === 'pending'
+        ? (item.requested_role && item.requested_role !== 'pending' && item.requested_role in ROLE_CONFIG ? item.requested_role : 'siswa')
+        : (item.role in ROLE_CONFIG ? item.role : 'other'),
       password: '',
       is_active: item.is_active,
+      is_universal: !!item.is_universal,
       profile_image: item.profile_image || '',
       new_password: ''
     });
@@ -420,6 +458,9 @@ export default function UsersPage() {
                 })}
               </div>
             <div className="flex items-center gap-3">
+              {role === 'super_admin' && <a href="/admin/sessions" className="rounded-xl border border-indigo-200 px-4 py-3 text-sm font-semibold text-indigo-800 dark:border-indigo-800 dark:text-indigo-200">Sesi akun</a>}
+              {['super_admin', 'admin'].includes(role) && <a href="/admin/users/pending" className="rounded-xl border border-indigo-200 px-4 py-3 text-sm font-semibold text-indigo-800 dark:border-indigo-800 dark:text-indigo-200">Persetujuan akun</a>}
+              {canManageUsers && (
               <button
               onClick={() => {
                 setShowForm(true);
@@ -432,10 +473,12 @@ export default function UsersPage() {
                   kelas: '',
                   nik: '',
                   nisn: '',
+                  no_induk: '',
                   instagram_username: '',
                   role: 'siswa',
                   password: '',
                   is_active: true,
+                  is_universal: false,
                   profile_image: '',
                   new_password: ''
                 });
@@ -444,6 +487,7 @@ export default function UsersPage() {
             >
               <FaPlus /> Tambah User
               </button>
+              )}
               <button
                 onClick={() => fetchData()}
                 className="px-5 py-3 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl transition-all duration-200 flex items-center gap-2"
@@ -570,7 +614,7 @@ export default function UsersPage() {
                   </div>
                 </div>
 
-                {/* Kelas, NIK & NISN */}
+                {/* Kelas, NIK & No Induk */}
                 <div className="grid md:grid-cols-3 gap-6">
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
@@ -601,15 +645,14 @@ export default function UsersPage() {
 
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                      NISN (10 digit)
+                      No Induk
                     </label>
                     <input
                       type="text"
-                      value={formData.nisn}
-                      onChange={(e) => setFormData({ ...formData, nisn: e.target.value })}
-                      maxLength={10}
+                      value={formData.no_induk}
+                      onChange={(e) => setFormData({ ...formData, no_induk: e.target.value })}
                       className="w-full px-4 py-3 border-2 border-gray-300 dark:border-gray-600 rounded-xl focus:ring-4 focus:ring-purple-200 dark:focus:ring-purple-900 focus:border-purple-500 transition-all bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-                      placeholder="10 digit"
+                      placeholder="Nomor induk sesuai daftar hadir"
                     />
                   </div>
                 </div>
@@ -650,7 +693,7 @@ export default function UsersPage() {
                       onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                       className="w-full px-4 py-3 border-2 border-gray-300 dark:border-gray-600 rounded-xl focus:ring-4 focus:ring-purple-200 dark:focus:ring-purple-900 focus:border-purple-500 transition-all bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                     >
-                      {Object.entries(ROLE_CONFIG).map(([key, config]) => (
+                      {Object.entries(ROLE_CONFIG).filter(([key]) => key !== 'pending').map(([key, config]) => (
                         <option key={key} value={key}>
                           {config.label}
                         </option>
@@ -668,9 +711,9 @@ export default function UsersPage() {
                         value={formData.password}
                         onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                         className="w-full px-4 py-3 border-2 border-gray-300 dark:border-gray-600 rounded-xl focus:ring-4 focus:ring-purple-200 dark:focus:ring-purple-900 focus:border-purple-500 transition-all bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-                        placeholder="Min. 6 karakter"
+                        placeholder="8+ karakter, huruf besar, kecil, dan angka"
                         required={!editingId}
-                        minLength={6}
+                        minLength={8}
                       />
                     </div>
                   )}
@@ -686,25 +729,34 @@ export default function UsersPage() {
                         onChange={(e) => setFormData({ ...formData, new_password: e.target.value })}
                         className="w-full px-4 py-3 border-2 border-gray-300 dark:border-gray-600 rounded-xl focus:ring-4 focus:ring-purple-200 dark:focus:ring-purple-900 focus:border-purple-500 transition-all bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                         placeholder="Kosongkan jika tidak ingin mengubah"
-                        minLength={6}
+                        minLength={8}
                       />
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Minimal 6 karakter. Biarkan kosong jika tidak ingin mengubah password.</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Minimal 8 karakter, harus memuat huruf besar, huruf kecil, dan angka. Kosongkan jika tidak ingin mengubah password.</p>
                     </div>
                   )}
                 </div>
 
                 {/* Active Status */}
+                {editingId && ['super_admin','admin'].includes(role) && <label className="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm dark:border-indigo-800 dark:bg-indigo-950/30">
+                  <input type="checkbox" checked={!!formData.is_universal} onChange={(e) => setFormData({ ...formData, is_universal: e.target.checked })} className="h-5 w-5" />
+                  <span><strong>Akun universal</strong><br /><span className="text-xs text-gray-600 dark:text-gray-300">Setiap login perangkat wajib memakai alias sesi agar aktivitas mudah diaudit.</span></span>
+                </label>}
                 <div className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
                   <input
                     type="checkbox"
                     id="is_active"
                     checked={formData.is_active}
+                    disabled={!!editingId && items.find((item) => item.id === editingId)?.role === 'pending' && !!items.find((item) => item.id === editingId)?.rejected}
                     onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
                     className="w-5 h-5 text-purple-600 rounded focus:ring-2 focus:ring-purple-500"
                   />
                   <label htmlFor="is_active" className="text-sm font-medium text-gray-700 dark:text-gray-300">
                     <FaUserCheck className="inline mr-2 text-green-600" />
-                    Akun Aktif (user dapat login)
+                    {editingId && items.find((item) => item.id === editingId)?.role === 'pending' && !items.find((item) => item.id === editingId)?.rejected
+                      ? 'Setujui akun (email tetap harus terverifikasi agar bisa login)'
+                      : editingId && items.find((item) => item.id === editingId)?.rejected
+                        ? 'Akun ditolak; pulihkan dulu dari halaman persetujuan user'
+                      : 'Akun Aktif (user dapat login)'}
                   </label>
                 </div>
 
@@ -742,14 +794,16 @@ export default function UsersPage() {
                   Belum ada users
                 </h3>
                 <p className="text-gray-600 dark:text-gray-400 mb-6">
-                  Tambahkan user pertama untuk memulai
+                  {canManageUsers ? 'Tambahkan user pertama untuk memulai' : 'Belum ada akun terdaftar.'}
                 </p>
+                {canManageUsers && (
                 <button
                   onClick={() => setShowForm(true)}
                   className="px-6 py-3 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl transition-all duration-200 inline-flex items-center gap-2"
                 >
                   <FaPlus /> Tambah User Pertama
                 </button>
+                )}
               </div>
             </div>
           ) : (
@@ -783,6 +837,7 @@ export default function UsersPage() {
                       >
                         <FaEye size={14} />
                       </button>
+                      {canManageUsers && (
                       <button
                         onClick={() => handleEdit(user)}
                         className="p-2 bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400 rounded-lg shadow-lg hover:scale-110 transition-transform"
@@ -790,6 +845,8 @@ export default function UsersPage() {
                       >
                         <FaEdit size={14} />
                       </button>
+                      )}
+                      {canManageUsers && (
                       <button
                         onClick={() => handleDelete(user.id)}
                         className="p-2 bg-white dark:bg-gray-800 text-red-600 dark:text-red-400 rounded-lg shadow-lg hover:scale-110 transition-transform"
@@ -797,6 +854,7 @@ export default function UsersPage() {
                       >
                         <FaTrash size={14} />
                       </button>
+                      )}
                     </div>
                   </div>
 
@@ -930,9 +988,9 @@ export default function UsersPage() {
                   </div>
                   <div className="bg-gray-50 dark:bg-gray-700 rounded-lg p-4">
                     <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1 flex items-center gap-2">
-                      <FaIdCard className="text-green-600" /> NISN
+                      <FaIdCard className="text-green-600" /> No Induk
                     </div>
-                    <div className="text-sm font-medium text-gray-900 dark:text-white font-mono">{detailUser.nisn || '-'}</div>
+                    <div className="text-sm font-medium text-gray-900 dark:text-white font-mono">{detailUser.no_induk || '-'}</div>
                   </div>
                 </div>
 
@@ -1014,6 +1072,7 @@ export default function UsersPage() {
 
                 {/* Actions */}
                 <div className="flex gap-4 pt-6 border-t border-gray-200 dark:border-gray-700">
+                  {canManageUsers && (
                   <button
                     onClick={() => {
                       setDetailUser(null);
@@ -1023,6 +1082,7 @@ export default function UsersPage() {
                   >
                     <FaEdit /> Edit User
                   </button>
+                  )}
                   <button
                     onClick={() => setDetailUser(null)}
                     className="flex-1 px-6 py-3 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-800 dark:text-white rounded-xl font-semibold transition-all duration-200"

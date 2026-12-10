@@ -72,25 +72,25 @@ const DEFAULTS = {
   about_hero_subtitle2: { content: 'OSIS SMK Informatika - Raveka Sena', category: 'about_hero' },
   about_hero_scroll: { content: 'Scroll untuk menjelajahi', category: 'about_hero' },
 
-  // About story & philosophy (match AboutPageClient fallbacks that are currently shown)
+  // About story & philosophy (match current Raveka Sena translations)
   about_story_title1: { content: 'Cerita', category: 'about_story' },
-  about_story_title2: { content: 'Dirgantara', category: 'about_story' },
-  about_philosophy_title: { content: 'Filosofi Nama', category: 'about_story' },
-  about_philosophy_hl: { content: 'Dirgantara', category: 'about_story' },
+  about_story_title2: { content: 'Raveka Sena', category: 'about_story' },
+  about_philosophy_title: { content: 'Filosofi Nama OSIS', category: 'about_story' },
+  about_philosophy_hl: { content: 'Raveka Sena', category: 'about_story' },
   about_philosophy_part1: { content: 'Nama', category: 'about_story' },
-  about_philosophy_name_hl: { content: '"Dirgantara"', category: 'about_story' },
-  about_philosophy_part2: { content: 'diambil dari kata dalam bahasa Indonesia yang berarti', category: 'about_story' },
-  about_philosophy_sky_hl: { content: '"angkasa" atau "langit"', category: 'about_story' },
+  about_philosophy_name_hl: { content: 'RAVEKA SENA', category: 'about_story' },
+  about_philosophy_part2: { content: 'terdiri dari dua kata:', category: 'about_story' },
+  about_philosophy_sky_hl: { content: '"Raveka" (sinar terang) dan "Sena" (pasukan)', category: 'about_story' },
   about_philosophy_part3: {
-    content: '. Nama ini mencerminkan visi kami yang tinggi dan luas seperti langit.',
+    content: ', yang berarti "pasukan yang menjadi sinar terang".',
     category: 'about_story',
   },
   about_philosophy_desc1: {
-    content: 'Sebagai organisasi siswa, kami berkomitmen untuk mengembangkan kepemimpinan, kreativitas, dan nilai-nilai keislaman.',
+    content: 'Filosofi ini mencerminkan semangat OSIS untuk menjadi pasukan yang membawa cahaya perubahan, inovasi, dan inspirasi bagi seluruh siswa SMK Informatika Fithrah Insani. Nama ini juga mencerminkan semangat',
     category: 'about_story',
   },
   about_philosophy_desc2: {
-    content: 'Dengan semangat yang membara seperti matahari, kami terus bergerak maju menuju masa depan yang lebih cerah.',
+    content: 'untuk seluruh warga sekolah.',
     category: 'about_story',
   },
 
@@ -113,6 +113,32 @@ const DEFAULTS = {
   about_achievements_label: { content: 'Perjalanan Kami', category: 'about_achievements' },
   about_achievements_title: { content: 'Pencapaian', category: 'about_achievements' },
   about_achievements_title_hl: { content: 'Raveka Sena', category: 'about_achievements' },
+  about_achievements_timeline: {
+  content: JSON.stringify([
+    {
+      year: '2024',
+      title: 'Terbentuknya OSIS Raveka Sena',
+      description:
+        'OSIS SMK Informatika resmi terbentuk dengan nama Raveka Sena, membawa semangat baru sebagai pasukan sinar terang.',
+      icon: '🚀',
+    },
+    {
+      year: '2024',
+      title: 'Peluncuran Website Resmi',
+      description:
+        'Website OSIS dengan fitur modern dan interaktif diluncurkan untuk memudahkan komunikasi dan informasi.',
+      icon: '💻',
+    },
+    {
+      year: '2025',
+      title: 'Program Kerja Inovatif',
+      description:
+        'Meluncurkan berbagai program kerja yang fokus pada pengembangan soft skill dan hard skill siswa.',
+      icon: '🎯',
+    },
+  ]),
+  category: 'about_achievements',
+},
 
   // About values
   about_values_label: { content: 'Nilai-Nilai Kami', category: 'about_values' },
@@ -120,20 +146,27 @@ const DEFAULTS = {
   about_values_title_hl: { content: 'yang Kami Pegang', category: 'about_values' },
   about_value1_icon: { content: '💡', category: 'about_values' },
   about_value1_name: { content: 'Inovasi', category: 'about_values' },
-  about_value1_desc: { content: 'Selalu mencari cara baru dan kreatif dalam setiap kegiatan', category: 'about_values' },
+  about_value1_desc: { content: 'Berlandaskan aqidahyang benar, berakhlak islami, menjadikan Allah sebagai pusat kehidupan', category: 'about_values' },
   about_value1_color: { content: 'from-yellow-400 to-orange-500', category: 'about_values' },
   about_value2_icon: { content: '🤝', category: 'about_values' },
   about_value2_name: { content: 'Integritas', category: 'about_values' },
-  about_value2_desc: { content: 'Menjunjung tinggi kejujuran dan tanggung jawab', category: 'about_values' },
+  about_value2_desc: { content: 'Unggul dalam keilmuan, komitmen, mutu, inovasi, dan standar tinggi dalam setiap aspek', category: 'about_values' },
   about_value2_color: { content: 'from-blue-400 to-indigo-500', category: 'about_values' },
   about_value3_icon: { content: '🌟', category: 'about_values' },
   about_value3_name: { content: 'Keunggulan', category: 'about_values' },
-  about_value3_desc: { content: 'Berusaha memberikan yang terbaik dalam setiap aspek', category: 'about_values' },
+  about_value3_desc: { content: 'Peduli kepada sesama, peka terhadap lingkungan, adab islami dalam interaksi sosial', category: 'about_values' },
   about_value3_color: { content: 'from-purple-400 to-pink-500', category: 'about_values' },
   about_value4_icon: { content: '🕌', category: 'about_values' },
   about_value4_name: { content: 'Islami', category: 'about_values' },
-  about_value4_desc: { content: 'Berlandaskan nilai-nilai keislaman dalam setiap tindakan', category: 'about_values' },
+  about_value4_desc: { content: 'Mandiri, berjiwa kepemimpinan, bersemangat kewirausahaan, dan adaptif terhadapt perubahan', category: 'about_values' },
   about_value4_color: { content: 'from-green-400 to-emerald-500', category: 'about_values' },
+  about_value5_icon: { content: '🎯', category: 'about_values' },
+  about_value5_name: { content: 'Youthfull', category: 'about_values' },
+  about_value5_desc: {
+    content: 'Penuh semangat, terbuka terhadap pertumbuhan, menginspirasi dan berenergi positif.',
+    category: 'about_values',
+  },
+  about_value5_color: { content: 'from-cyan-400 to-blue-500', category: 'about_values' },
 
   // About CTA
   about_cta_title: { content: 'Bergabung', category: 'about_cta' },
@@ -157,13 +190,13 @@ const DEFAULTS = {
   about_core_title1: { content: 'Pengurus', category: 'about_team' },
   about_core_title2: { content: 'Inti', category: 'about_team' },
   about_core_subtitle: {
-    content: 'Para pemimpin yang menggerakkan roda organisasi',
+    content: 'Para siswa berdedikasi yang memimpin dan menginspirasi OSIS SMK Informatika',
     category: 'about_team',
   },
-  about_sekbid_title1: { content: 'Koordinator', category: 'about_team' },
-  about_sekbid_title2: { content: 'Sekbid', category: 'about_team' },
+  about_sekbid_title1: { content: 'Ketua', category: 'about_team' },
+  about_sekbid_title2: { content: 'Koordinator', category: 'about_team' },
   about_sekbid_subtitle: {
-    content: 'Para koordinator yang memimpin setiap seksi bidang',
+    content: 'Pemimpin bidang yang menggerakkan program kerja OSIS',
     category: 'about_team',
   },
 
@@ -179,9 +212,9 @@ const DEFAULTS = {
 
   // Timeline achievements (used by /api/public/achievements)
   achievement_1_year: { content: '2024', category: 'about_achievements', content_type: 'text' },
-  achievement_1_title: { content: 'Terbentuknya OSIS Dirgantara', category: 'about_achievements' },
+  achievement_1_title: { content: 'Terbentuknya OSIS Raveka Sena', category: 'about_achievements' },
   achievement_1_desc: {
-    content: 'OSIS SMK Informatika resmi terbentuk dengan nama Dirgantara, membawa semangat baru dalam organisasi siswa.',
+    content: 'OSIS SMK Informatika resmi terbentuk dengan nama Raveka Sena, membawa semangat baru sebagai pasukan sinar terang.',
     category: 'about_achievements',
   },
   achievement_1_icon: { content: '🚀', category: 'about_achievements' },

@@ -33,7 +33,6 @@ const Navbar: React.FC = () => {
   }, [brandNameFull]);
   const router = useRouter();
   const { data: session } = useSession();
-
   // Lock body scroll when mobile menu is open
   useEffect(() => {
     if (isOpen) {
@@ -214,6 +213,7 @@ const Navbar: React.FC = () => {
                 </Link>
                 <Link
                   href="/admin/login"
+                  prefetch={false}
                   className="px-3 py-2 rounded-lg text-sm font-semibold bg-gradient-to-r from-amber-500 to-yellow-500 text-white shadow hover:shadow-md hover:opacity-95 transition"
                   aria-label="Login"
                 >
@@ -224,6 +224,7 @@ const Navbar: React.FC = () => {
               <>
                 <Link
                   href={['super_admin', 'admin', 'osis'].includes(session?.user?.role || '') ? '/admin' : '/dashboard'}
+                  prefetch={false}
                   className="px-3 py-2 rounded-lg text-sm font-semibold border border-amber-300/60 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition"
                   aria-label="Dashboard"
                 >

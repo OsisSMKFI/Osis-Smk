@@ -8,7 +8,8 @@ export async function GET() {
     const { data: polls, error } = await supabaseAdmin
       .from('polls')
       .select('*, poll_options(*)')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(30);
 
     if (error) {
       console.error('[api/polls GET] Error:', error);
@@ -26,7 +27,9 @@ export async function GET() {
     });
 
     console.log(`[api/polls GET] Found ${polls?.length || 0} total polls, ${activePolls.length} active`);
-    return NextResponse.json({ polls: activePolls });
+    const res = NextResponse.json({ polls: activePolls });
+    res.headers.set('Cache-Control', 'no-store');
+    return res;
   } catch (error: any) {
     console.error('[api/polls GET] Exception:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
