@@ -102,26 +102,40 @@ export async function getPublicSekbid() {
   );
 }
 
+
 export async function getPublicProker() {
-  let data: any[] | null = null;
   try {
-    const joined = await supabaseAdmin
+    const query = supabaseAdmin
       .from('program_kerja')
       .select(
         `*, sekbid:sekbid_id ( id, name, description, color, icon )`
       )
       .order('created_at', { ascending: false });
-    if (!joined.error) data = joined.data;
-  } catch {
-    data = null;
+
+    const timeout = new Promise<never>((_, reject) => {
+      setTimeout(
+        () => reject(new Error('Pengambilan data program kerja timeout')),
+        10000
+      );
+    });
+
+    const { data, error } = await Promise.race([
+      query,
+      timeout,
+    ]);
+
+    if (error) {
+      console.error('[PublicData] getPublicProker:', error);
+      return [];
+    }
+
+    return mapProkerList(data || []);
+  } catch (error) {
+    console.error('[PublicData] getPublicProker gagal:', error);
+    return [];
   }
-  if (!data) {
-    data = await safeRows<any>(
-      supabaseAdmin.from('program_kerja').select('*').order('created_at', { ascending: false })
-    );
-  }
-  return mapProkerList(data || []);
 }
+
 
 export async function getPublicEvents(limit = 50) {
   const rows = await safeRows<any>(
