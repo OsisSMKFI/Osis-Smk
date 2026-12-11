@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { fetchUserRole, supabaseAdmin } from '@/lib/supabase/server';
 import { auth } from '@/lib/auth';
 
@@ -67,6 +68,7 @@ export async function POST(request: NextRequest) {
             if (deleteError) {
                 return NextResponse.json({ error: deleteError.message }, { status: 500 });
             }
+            revalidateTag('design-overrides', 'max');
 
             return NextResponse.json({
                 success: true,
@@ -97,6 +99,7 @@ export async function POST(request: NextRequest) {
             console.error('[Design API] Save error:', error);
             return NextResponse.json({ error: error.message }, { status: 500 });
         }
+        revalidateTag('design-overrides', 'max');
 
         return NextResponse.json({
             success: true,
@@ -131,6 +134,7 @@ export async function DELETE(request: NextRequest) {
             console.error('[Design API] DELETE error:', error);
             return NextResponse.json({ error: error.message }, { status: 500 });
         }
+        revalidateTag('design-overrides', 'max');
 
         return NextResponse.json({
             success: true,

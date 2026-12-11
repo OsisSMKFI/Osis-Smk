@@ -29,8 +29,8 @@ export async function GET() {
         })),
       },
       env: {
-        hasAccessToken: !!process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN,
-        hasUserId: !!process.env.NEXT_PUBLIC_INSTAGRAM_USER_ID,
+        hasAccessToken: !!process.env.INSTAGRAM_ACCESS_TOKEN,
+        hasUserId: !!process.env.INSTAGRAM_USER_ID,
       },
     });
   } catch {

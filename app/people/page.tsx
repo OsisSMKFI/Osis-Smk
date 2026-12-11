@@ -2,13 +2,14 @@ import React from 'react';
 import { Metadata } from 'next';
 import PeopleSectionsClient from '@/components/PeopleSectionsClient';
 import PageHero from '@/components/animations/PageHero';
-import { supabaseAdmin } from '@/lib/supabase/server';
-import { convertToSignedUrl, extractPhotoPath } from '@/lib/signedUrls';
+import { getPublicMembers } from '@/lib/publicData';
+import { toPublicStorageUrl } from '@/lib/signedUrls';
 import { CURRENT_SUPABASE_PROJECT } from '@/lib/supabase/storage';
 import { STATIC_METADATA } from '@/lib/metadata-helper';
 
 export const metadata: Metadata = STATIC_METADATA.people;
-export const revalidate = 5; // ISR: fresh members within 5s
+export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 const SUPABASE_STORAGE_URL = `https://${CURRENT_SUPABASE_PROJECT}.supabase.co/storage/v1/object/public/gallery/members`;
 
@@ -20,73 +21,35 @@ function fixPhotoUrl(url: string | null | undefined): string {
   return `${SUPABASE_STORAGE_URL}/${url}`;
 }
 
-interface Member {
-  id: number;
-  name: string;
-  role: string;
-  photo_url?: string | null;
-  instagram_username?: string | null;
-  sekbid?: { id: number; name: string; color?: string; icon?: string } | null;
-  quote?: string | null;
-  display_order?: number;
-}
-
 export default async function PeoplePage() {
-  // Fetch members directly from database (same query as API)
-  let members: any[] = [];
-  
-  try {
-    const { data: rawMembers, error } = await supabaseAdmin
-      .from('members')
-      .select('*, sekbid:sekbid_id(id, name, color, icon)')
-      .eq('is_active', true)
-      .order('display_order', { ascending: true });
+  const rawMembers = await getPublicMembers();
+  const validMembers = rawMembers.filter((m: any) => {
+    const sekbidId = m.sekbid_id;
+    return sekbidId === null || (typeof sekbidId === 'number' && sekbidId > 0);
+  });
 
-    if (error) {
-      console.error('Error fetching members:', error);
-    } else {
-      // Filter: only sekbid_id null (tim inti) or valid sekbid (positive number)
-      const validMembers = (rawMembers || []).filter((m: any) => {
-        const sekbidId = m.sekbid_id;
-        return sekbidId === null || (typeof sekbidId === 'number' && sekbidId > 0);
-      });
+  // Match /api/members: member photos are served by the gallery bucket's public URLs.
+  // Avoid one Storage signing request per member during each ISR regeneration.
+  const members = validMembers.map((m: any) => {
+    const storedUrl = m.photo_url;
+    const imageUrl = storedUrl
+      ? toPublicStorageUrl(fixPhotoUrl(storedUrl)) || fixPhotoUrl(storedUrl)
+      : '/images/placeholder.svg';
 
-      // Transform to expected format — use signed URLs so photos work regardless of bucket public status
-      const signedUrlPromises = validMembers.map(async (m: any) => {
-        const storedUrl = m.photo_url;
-        let imageUrl = '/images/placeholder.svg';
-
-        if (storedUrl) {
-          // Try signed URL first (works for both public and private buckets)
-          const signed = await convertToSignedUrl(storedUrl, { bucket: 'gallery' });
-          if (signed?.url) {
-            imageUrl = signed.url;
-          } else {
-            // Fallback to fixed public URL
-            imageUrl = fixPhotoUrl(storedUrl);
-          }
-        }
-
-        const roleValue = m.role || 'Anggota';
-        return {
-          id: m.id || 0,
-          name: m.name || 'Data Tidak Tersedia',
-          position: roleValue,
-          description: m.quote || '',
-          image: imageUrl,
-          instagram_username: m.instagram || m.instagram_username || undefined,
-          kelas: m.class || m.kelas || undefined,
-          department: m.sekbid?.name || undefined,
-          departmentId: m.sekbid?.id ?? null,
-          displayOrder: m.display_order || 0,
-        };
-      });
-
-      members = await Promise.all(signedUrlPromises);
-    }
-  } catch (error) {
-    console.error('Error fetching members:', error);
-  }
+    const roleValue = m.role || 'Anggota';
+    return {
+      id: m.id || 0,
+      name: m.name || 'Data Tidak Tersedia',
+      position: roleValue,
+      description: m.quote || '',
+      image: imageUrl,
+      instagram_username: m.instagram || m.instagram_username || undefined,
+      kelas: m.class || m.kelas || undefined,
+      department: m.sekbid?.name || undefined,
+      departmentId: m.sekbid?.id ?? null,
+      displayOrder: m.display_order || 0,
+    };
+  });
 
   console.log('[PeoplePage] Loaded members count:', members.length);
   const sortedMembers = members.slice().sort((a, b) => {
