@@ -84,6 +84,7 @@ export default function RootLayout({
             <ErrorMonitorInit />
               <DeferredMount>
               <BackgroundSync />
+              <DesignThemeLoader />
               {!chatDisabled && <ClientRole />}
               </DeferredMount>
             {children}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag, unstable_cache } from 'next/cache';
 import { auth } from '@/lib/auth';
-import { supabaseAdmin } from '@/lib/supabase/server';
+import { fetchUserRole, supabaseAdmin } from '@/lib/supabase/server';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // 🎨 APPLY DESIGN API - Super Admin Premium v5.0
@@ -17,14 +18,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Check if user is super admin
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('role')
-      .eq('id', session.user.id)
-      .single();
-
-    if (profile?.role !== 'super_admin') {
+    // NextAuth's user directory is `users`; `profiles` is not populated.
+    if (await fetchUserRole(session.user.id) !== 'super_admin') {
       return NextResponse.json({ 
         error: 'Hanya Super Admin yang bisa apply design changes' 
       }, { status: 403 });
@@ -120,6 +115,8 @@ USING (is_active = true);
       throw error;
     }
 
+    revalidateTag('design-overrides', 'max');
+
     return NextResponse.json({
       success: true,
       design: data,
@@ -141,28 +138,27 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const component = searchParams.get('component');
 
-    let query = supabaseAdmin
-      .from('design_overrides')
-      .select('*')
-      .eq('is_active', true)
-      .order('applied_at', { ascending: false });
+    const getActiveDesigns = unstable_cache(async (componentFilter: string | null) => {
+      let query = supabaseAdmin
+        .from('design_overrides')
+        .select('*')
+        .eq('is_active', true)
+        .order('applied_at', { ascending: false });
 
-    if (component) {
-      query = query.eq('component', component);
-    }
+      if (componentFilter) query = query.eq('component', componentFilter);
+      const { data, error } = await query;
+      if (error) throw error;
+      return data || [];
+    }, ['active-design-overrides-v1'], { revalidate: 60, tags: ['design-overrides'] });
 
-    const { data, error } = await query;
-
-    if (error) {
-      // Graceful degradation if table doesn't exist
-      if (error.code === '42P01') {
-        return NextResponse.json(
-          {
-            designs: [],
-            message: 'Design system belum disetup'
-          },
-          { headers: { 'Cache-Control': 'public, max-age=60' } }
-        );
+    let data: any[];
+    try {
+      data = await getActiveDesigns(component);
+    } catch (error: any) {
+      if (error?.code === '42P01') {
+        return NextResponse.json({ designs: [], message: 'Design system belum disetup' }, {
+          headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' },
+        });
       }
       throw error;
     }
@@ -170,10 +166,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        designs: data || [],
-        count: data?.length || 0,
+        designs: data,
+        count: data.length,
       },
-      { headers: { 'Cache-Control': 'public, max-age=60, stale-while-revalidate=300' } }
+      { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' } }
     );
 
   } catch (error: any) {
@@ -188,8 +184,11 @@ export async function GET(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user) {
+    if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (await fetchUserRole(session.user.id) !== 'super_admin') {
+      return NextResponse.json({ error: 'Hanya Super Admin yang bisa menghapus design changes' }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);
@@ -217,6 +216,8 @@ export async function DELETE(request: NextRequest) {
     if (error) {
       throw error;
     }
+
+    revalidateTag('design-overrides', 'max');
 
     return NextResponse.json({
       success: true,

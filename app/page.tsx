@@ -15,6 +15,7 @@ import {
 
 export const metadata = STATIC_METADATA.home;
 export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 const HERO_KEYS = [
   'home_hero_title',
@@ -59,25 +60,12 @@ function pickKeys(map: Record<string, string>, keys: readonly string[]): Record<
 }
 
 export default async function Home() {
-  let pageContent: Record<string, string> = {};
-  let posts: any[] = [];
-  let announcements: any[] = [];
-  let polls: any[] = [];
-
-  try {
-    const [content, postData, announcementData, pollData] = await Promise.all([
-      getPublicPageContent(),
-      getPublicPosts(3),
-      getPublicAnnouncements(5),
-      getPublicPolls(30),
-    ]);
-    pageContent = content;
-    posts = postData;
-    announcements = announcementData;
-    polls = pollData;
-  } catch {
-    // ISR soft-fail: render with client fallbacks
-  }
+  const [pageContent, posts, announcements, polls] = await Promise.all([
+    getPublicPageContent(),
+    getPublicPosts(3),
+    getPublicAnnouncements(5),
+    getPublicPolls(30),
+  ]);
 
   return (
     <HomePageDataProvider

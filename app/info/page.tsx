@@ -16,7 +16,8 @@ export const metadata: Metadata = generatePageMetadata({
     image: DEFAULT_OG_IMAGE,
 });
 
-export const revalidate = 5;
+export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 export default async function InfoPage() {
     const [announcements, events, polls, posts] = await Promise.all([
