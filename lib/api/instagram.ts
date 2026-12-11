@@ -1,5 +1,6 @@
 // lib/api/instagram.ts
 // Instagram Graph API Integration
+import 'server-only';
 
 export interface InstagramPost {
   id: string;
@@ -34,8 +35,8 @@ export interface InstagramApiResponse {
  * 5. Simpan di .env.local
  */
 export async function fetchInstagramPosts(limit: number = 12): Promise<InstagramPost[]> {
-  const accessToken = process.env.INSTAGRAM_ACCESS_TOKEN;
-  const userId = process.env.INSTAGRAM_USER_ID;
+  const accessToken = process.env.INSTAGRAM_ACCESS_TOKEN || process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN;
+  const userId = process.env.INSTAGRAM_USER_ID || process.env.NEXT_PUBLIC_INSTAGRAM_USER_ID;
 
   if (!accessToken || !userId) {
     console.warn('Instagram API credentials not configured');
@@ -82,8 +83,8 @@ export function formatInstagramPost(post: InstagramPost, index: number) {
  * Get Instagram profile stats
  */
 export async function fetchInstagramStats() {
-  const accessToken = process.env.INSTAGRAM_ACCESS_TOKEN;
-  const userId = process.env.INSTAGRAM_USER_ID;
+  const accessToken = process.env.INSTAGRAM_ACCESS_TOKEN || process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN;
+  const userId = process.env.INSTAGRAM_USER_ID || process.env.NEXT_PUBLIC_INSTAGRAM_USER_ID;
 
   if (!accessToken || !userId) {
     return {

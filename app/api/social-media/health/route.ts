@@ -58,8 +58,8 @@ export async function GET(request: NextRequest) {
       }
     },
     environment: {
-      hasInstagramToken: !!process.env.INSTAGRAM_ACCESS_TOKEN,
-      hasInstagramUserId: !!process.env.INSTAGRAM_USER_ID,
+      hasInstagramToken: !!(process.env.INSTAGRAM_ACCESS_TOKEN || process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN),
+      hasInstagramUserId: !!(process.env.INSTAGRAM_USER_ID || process.env.NEXT_PUBLIC_INSTAGRAM_USER_ID),
       hasYouTubeApiKey: !!process.env.NEXT_PUBLIC_YOUTUBE_API_KEY,
       nodeEnv: process.env.NODE_ENV || 'unknown'
     }

@@ -4,7 +4,10 @@ import { fetchInstagramPosts, fetchInstagramStats, formatInstagramPost } from '@
 export const revalidate = 1800;
 
 export async function GET() {
-  const configured = Boolean(process.env.INSTAGRAM_ACCESS_TOKEN && process.env.INSTAGRAM_USER_ID);
+  const configured = Boolean(
+    (process.env.INSTAGRAM_ACCESS_TOKEN || process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN) &&
+    (process.env.INSTAGRAM_USER_ID || process.env.NEXT_PUBLIC_INSTAGRAM_USER_ID)
+  );
   if (!configured) {
     return NextResponse.json({ configured: false, posts: [], stats: { followers: 0, following: 0, posts: 0 } });
   }
