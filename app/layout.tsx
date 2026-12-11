@@ -82,11 +82,10 @@ export default function RootLayout({
         <Providers>
             <ScrollToTop />
             <ErrorMonitorInit />
-            <DeferredMount>
+              <DeferredMount>
               <BackgroundSync />
-              <DesignThemeLoader />
               {!chatDisabled && <ClientRole />}
-            </DeferredMount>
+              </DeferredMount>
             {children}
             <SpeedInsights />
             <Analytics />
