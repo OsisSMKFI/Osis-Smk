@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
-import { supabaseAdmin } from '@/lib/supabase/server';
+import { getSupabasePublicServer } from '@/lib/supabase/public-server';
 
 export const dynamic = 'force-dynamic';
 
 const readPublishedContent = unstable_cache(async () => {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await getSupabasePublicServer()
     .from('page_content')
     .select('page_key, content')
     .eq('published', true);
