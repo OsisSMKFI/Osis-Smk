@@ -2,7 +2,6 @@ import './globals.css';
 import './globals-mobile.css';
 
 import type { Metadata } from 'next';
-import { DM_Sans } from 'next/font/google';
 
 import { DEFAULT_OG_IMAGE } from '@/lib/metadata-helper';
 
@@ -18,12 +17,6 @@ import DesignThemeLoader from '../components/DesignThemeLoader';
 import ErrorMonitorInit from '../components/ErrorMonitorInit';
 import Providers from '../components/Providers';
 import ScrollToTop from '../components/ScrollToTop';
-
-const dmSans = DM_Sans({ 
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  display: "swap"
-});
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://osissmkfi.biezz.my.id';
 
@@ -182,7 +175,7 @@ export default function RootLayout({
                 />
             </head>
             <body
-                className={`${dmSans.className} antialiased min-h-screen`}
+                className="font-sans antialiased min-h-screen"
                 suppressHydrationWarning
             >
                 {/* Content wrapper */}
