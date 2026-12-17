@@ -1,6 +1,17 @@
 import { NextResponse } from 'next/server';
+import { unstable_cache } from 'next/cache';
+import { supabaseAdmin } from '@/lib/supabase/server';
 
-export const dynamic = 'force-dynamic';
+const getDesigns = unstable_cache(async () => {
+    const { data, error } = await supabaseAdmin
+        .from('page_content')
+        .select('page_key, content, updated_at')
+        .like('page_key', 'design_override_%')
+        .eq('category', 'design')
+        .order('updated_at', { ascending: true });
+    if (error) throw error;
+    return data || [];
+}, ['page-content-design-overrides-v1'], { revalidate: 60, tags: ['design-overrides'] });
 
 /**
  * API to load ALL design overrides from database
@@ -8,30 +19,13 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET() {
     try {
-        const { supabaseAdmin } = await import('@/lib/supabase/server');
-        const supabase = supabaseAdmin;
-        
-        // Fetch all design overrides from page_content table
-        // Using correct column names: page_key, content, category
-        const { data: designs, error } = await supabase
-            .from('page_content')
-            .select('page_key, content, updated_at')
-            .like('page_key', 'design_override_%')
-            .eq('category', 'design')
-            .order('updated_at', { ascending: true });
-
-        if (error) {
-            console.error('Failed to load designs:', error);
-            return NextResponse.json(
-                { css: '', components: [], error: error.message },
-                { headers: { 'Cache-Control': 'public, max-age=60, stale-while-revalidate=300' } }
-            );
-        }
+        const designs = await getDesigns();
+        const headers = { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' };
 
         if (!designs || designs.length === 0) {
             return NextResponse.json(
                 { css: '', components: [], count: 0 },
-                { headers: { 'Cache-Control': 'public, max-age=60, stale-while-revalidate=300' } }
+                { headers }
             );
         }
 
@@ -56,17 +50,10 @@ ${d.content}
                 count: designs.length,
                 updatedAt: new Date().toISOString(),
             },
-            { headers: { 'Cache-Control': 'public, max-age=60, stale-while-revalidate=300' } }
+            { headers }
         );
     } catch (error) {
         console.error('Error in load-all designs:', error);
-        return NextResponse.json(
-            {
-                css: '',
-                components: [],
-                error: 'Failed to load designs: ' + (error as Error).message,
-            },
-            { headers: { 'Cache-Control': 'public, max-age=30' } }
-        );
+        return NextResponse.json({ css: '', components: [], error: 'Failed to load designs' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
     }
 }

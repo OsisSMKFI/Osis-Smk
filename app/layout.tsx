@@ -2,7 +2,6 @@ import './globals.css';
 import './globals-mobile.css';
 
 import type { Metadata } from 'next';
-import { DM_Sans } from 'next/font/google';
 
 import { DEFAULT_OG_IMAGE } from '@/lib/metadata-helper';
 
@@ -11,18 +10,13 @@ import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 
 import BackgroundSync from '../components/BackgroundSync';
+import PublicDataSyncNotice from '@/components/PublicDataSyncNotice';
 import ClientRole from '../components/ClientRole';
 import DeferredMount from '../components/DeferredMount';
 import DesignThemeLoader from '../components/DesignThemeLoader';
 import ErrorMonitorInit from '../components/ErrorMonitorInit';
 import Providers from '../components/Providers';
 import ScrollToTop from '../components/ScrollToTop';
-
-const dmSans = DM_Sans({ 
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  display: "swap"
-});
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://osissmkfi.biezz.my.id';
 
@@ -82,8 +76,10 @@ export default function RootLayout({
         <Providers>
             <ScrollToTop />
             <ErrorMonitorInit />
+            <PublicDataSyncNotice />
               <DeferredMount>
               <BackgroundSync />
+              <DesignThemeLoader />
               {!chatDisabled && <ClientRole />}
               </DeferredMount>
             {children}
@@ -179,7 +175,7 @@ export default function RootLayout({
                 />
             </head>
             <body
-                className={`${dmSans.className} antialiased min-h-screen`}
+                className="font-sans antialiased min-h-screen"
                 suppressHydrationWarning
             >
                 {/* Content wrapper */}

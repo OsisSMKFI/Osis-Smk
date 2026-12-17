@@ -2,7 +2,6 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { fetchInstagramPosts, formatInstagramPost, fetchInstagramStats } from '../api/instagram';
 import { fetchYouTubeVideos, formatYouTubeVideo } from '../api/youtube';
 
 // Type imports only - no sample data
@@ -20,21 +19,18 @@ export function useSocialMediaData() {
   const [spotifyContent] = useState<SpotifyContent[]>([]); // Empty - no account yet
   const [tiktokVideos] = useState<TikTokVideo[]>([]); // Empty - no account yet
   const [instagramStats, setInstagramStats] = useState({ followers: 0, following: 0, posts: 0 });
+  const [instagramConfigured, setInstagramConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Determine whether any API keys are configured (public env vars)
-  const apisConfigured = Boolean(
-    (process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN && process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN !== 'your_instagram_access_token_here') ||
+  const apisConfigured = Boolean(instagramConfigured ||
     (process.env.NEXT_PUBLIC_YOUTUBE_API_KEY && process.env.NEXT_PUBLIC_YOUTUBE_API_KEY !== 'your_youtube_api_key_here') ||
     (process.env.NEXT_PUBLIC_SPOTIFY_CLIENT_ID && process.env.NEXT_PUBLIC_SPOTIFY_CLIENT_ID !== 'your_spotify_client_id_here')
   );
 
   // Build a helpful list of missing or placeholder keys to show to the user
   const missingKeys: string[] = [];
-  if (!(process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN && process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN !== 'your_instagram_access_token_here')) {
-    missingKeys.push('NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN');
-  }
+  if (!instagramConfigured) missingKeys.push('INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_USER_ID');
   if (!(process.env.NEXT_PUBLIC_YOUTUBE_API_KEY && process.env.NEXT_PUBLIC_YOUTUBE_API_KEY !== 'your_youtube_api_key_here')) {
     missingKeys.push('NEXT_PUBLIC_YOUTUBE_API_KEY');
   }
@@ -50,22 +46,12 @@ export function useSocialMediaData() {
         setLoading(true);
         setError(null);
 
-        // Fetch Instagram posts
-        const instagramAccessToken = process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN;
-        if (instagramAccessToken && instagramAccessToken !== 'your_instagram_access_token_here') {
-          try {
-            const igPosts = await fetchInstagramPosts(12);
-            if (igPosts.length > 0) {
-              const formatted = igPosts.map((post, index) => formatInstagramPost(post, index));
-              setInstagramPosts(formatted);
-            }
-            
-            // Fetch Instagram stats (followers, following, posts)
-            const igStats = await fetchInstagramStats();
-            setInstagramStats(igStats);
-          } catch (err) {
-            console.error('Instagram fetch error:', err);
-          }
+        const instagramResponse = await fetch('/api/social-media/instagram');
+        if (instagramResponse.ok) {
+          const instagramData = await instagramResponse.json();
+          setInstagramConfigured(Boolean(instagramData.configured));
+          if (Array.isArray(instagramData.posts)) setInstagramPosts(instagramData.posts);
+          if (instagramData.stats) setInstagramStats(instagramData.stats);
         }
 
         // Fetch YouTube videos

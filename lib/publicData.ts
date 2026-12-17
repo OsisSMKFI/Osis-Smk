@@ -1,21 +1,29 @@
 import { supabaseAdmin } from '@/lib/supabase/server';
+import { unstable_cache } from 'next/cache';
 import { mapProkerList } from '@/lib/proker';
 import { resolveStorageUrl, dedupeByMedia } from '@/lib/mediaUrls';
 
 async function safeRows<T>(
-  query: PromiseLike<{ data: T[] | null; error: unknown }>
+  cacheKey: string,
+  load: () => PromiseLike<{ data: T[] | null; error: unknown }>
 ): Promise<T[]> {
-  try {
-    const { data, error } = await query;
-    if (error) return [];
-    return (data || []) as T[];
-  } catch {
-    return [];
-  }
+  const read = unstable_cache(async () => {
+    try {
+      const { data, error } = await load();
+      if (error) throw error;
+      // A successful empty result is distinct from a failed database request.
+      return (data || []) as T[];
+    } catch (error) {
+      console.error(`[PublicData] ${cacheKey} query failed`, error);
+      throw new Error(`Database query failed for ${cacheKey}`, { cause: error });
+    }
+  }, ['public-data-v1', cacheKey], { revalidate: 60, tags: ['public-data'] });
+
+  return read();
 }
 
 export async function getPublicGallery() {
-  const rows = await safeRows<any>(
+  const rows = await safeRows<any>('gallery:list', () =>
     supabaseAdmin
       .from('gallery')
       .select('*')
@@ -47,7 +55,7 @@ export async function getPublicGallery() {
 
 export async function getPublicGalleryItem(id: string) {
   if (!id || !/^\d+$/.test(id)) return null;
-  const rows = await safeRows<any>(
+  const rows = await safeRows<any>(`gallery:item:${id}`, () =>
     supabaseAdmin
       .from('gallery')
       .select('*')
@@ -71,17 +79,16 @@ export async function getPublicGalleryItem(id: string) {
 }
 
 export async function getPublicPosts(limit = 24, featuredOnly = false) {
-  let query = supabaseAdmin
-    .from('posts')
-    .select(
-      `*, author:users!author_id ( id, name, photo_url )`
-    )
-    .eq('status', 'published')
-    .order('published_at', { ascending: false })
-    .limit(Math.min(limit, 50));
-  if (featuredOnly) query = query.eq('is_featured', true);
-
-  const rows = await safeRows<any>(query);
+  const rows = await safeRows<any>(`posts:${limit}:${featuredOnly ? 'featured' : 'all'}`, () => {
+    let query = supabaseAdmin
+      .from('posts')
+      .select('*, author:users!author_id ( id, name, photo_url )')
+      .eq('status', 'published')
+      .order('published_at', { ascending: false })
+      .limit(Math.min(limit, 50));
+    if (featuredOnly) query = query.eq('is_featured', true);
+    return query;
+  });
 
   return rows.map((post) => {
     const next = { ...post };
@@ -97,48 +104,36 @@ export async function getPublicPosts(limit = 24, featuredOnly = false) {
 }
 
 export async function getPublicSekbid() {
-  return safeRows<any>(
+  return safeRows<any>('sekbid:list', () =>
     supabaseAdmin.from('sekbid').select('*').order('id', { ascending: true })
   );
 }
 
+export async function getPublicMembers() {
+  return safeRows<any>('members:active', () =>
+    supabaseAdmin
+      .from('members')
+      .select('*, sekbid:sekbid_id(id, name, color, icon)')
+      .eq('is_active', true)
+      .order('display_order', { ascending: true })
+  );
+}
 
 export async function getPublicProker() {
-  try {
-    const query = supabaseAdmin
+  const rows = await safeRows<any>('program_kerja:list', () =>
+    supabaseAdmin
       .from('program_kerja')
       .select(
         `*, sekbid:sekbid_id ( id, name, description, color, icon )`
       )
-      .order('created_at', { ascending: false });
-
-    const timeout = new Promise<never>((_, reject) => {
-      setTimeout(
-        () => reject(new Error('Pengambilan data program kerja timeout')),
-        10000
-      );
-    });
-
-    const { data, error } = await Promise.race([
-      query,
-      timeout,
-    ]);
-
-    if (error) {
-      console.error('[PublicData] getPublicProker:', error);
-      return [];
-    }
-
-    return mapProkerList(data || []);
-  } catch (error) {
-    console.error('[PublicData] getPublicProker gagal:', error);
-    return [];
-  }
+      .order('created_at', { ascending: false })
+  );
+  return mapProkerList(rows);
 }
 
 
 export async function getPublicEvents(limit = 50) {
-  const rows = await safeRows<any>(
+  const rows = await safeRows<any>(`events:${limit}`, () =>
     supabaseAdmin
       .from('events')
       .select('*')
@@ -152,20 +147,19 @@ export async function getPublicEvents(limit = 50) {
 }
 
 export async function getPublicAnnouncements(limit = 20) {
-  const now = new Date().toISOString();
-  return safeRows<any>(
+  return safeRows<any>(`announcements:${limit}`, () =>
     supabaseAdmin
       .from('announcements')
       .select('*')
       .eq('published', true)
-      .or(`expires_at.is.null,expires_at.gte.${now}`)
+      .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString()}`)
       .order('created_at', { ascending: false })
       .limit(limit)
   );
 }
 
 export async function getPublicPolls(limit = 30) {
-  const rows = await safeRows<any>(
+  const rows = await safeRows<any>(`polls:${limit}`, () =>
     supabaseAdmin
       .from('polls')
       .select('*, poll_options(*)')
@@ -178,7 +172,7 @@ export async function getPublicPolls(limit = 30) {
 
 /** All published page_content keys as a flat map (one server query). */
 export async function getPublicPageContent(keys?: string[]): Promise<Record<string, string>> {
-  const rows = await safeRows<any>(
+  const rows = await safeRows<any>('page_content:published', () =>
     supabaseAdmin
       .from('page_content')
       .select('page_key, content')

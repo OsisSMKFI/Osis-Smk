@@ -2,7 +2,6 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { fetchInstagramStats, fetchInstagramPosts } from '../api/instagram';
 import { fetchYouTubeVideos } from '../api/youtube';
 
 interface SyncStatus {
@@ -44,18 +43,15 @@ export function useSocialMediaAutoSync() {
 
   // Sync Instagram data
   const syncInstagram = useCallback(async () => {
-    if (!process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN) return;
-
     setSyncStatus(prev => ({
       ...prev,
       instagram: { ...prev.instagram, isSyncing: true, error: null }
     }));
 
     try {
-      const [stats, posts] = await Promise.all([
-        fetchInstagramStats(),
-        fetchInstagramPosts(12)
-      ]);
+      const response = await fetch('/api/social-media/instagram');
+      if (!response.ok) throw new Error(`Instagram sync failed (${response.status})`);
+      const { stats, posts } = await response.json();
 
       setSyncStatus(prev => ({
         ...prev,

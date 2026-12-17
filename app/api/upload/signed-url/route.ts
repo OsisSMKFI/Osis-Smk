@@ -33,10 +33,13 @@ export async function POST(request: NextRequest) {
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Try to ensure bucket, but don't hard-fail — bucket may exist even if listing/verification fails
+    if (!['gallery', 'backgrounds', 'media'].includes(bucket) || typeof folder !== 'string' || (folder && folder.split(/[\\/]/).some((part: string) => !part || part === '.' || part === '..'))) {
+      return NextResponse.json({ error: 'Bucket atau folder upload tidak diizinkan' }, { status: 400 });
+    }
+
     const bucketReady = await ensurePublicBucket(supabase as any, bucket);
     if (!bucketReady) {
-      console.warn(`[signed-url] ensurePublicBucket returned false for '${bucket}', attempting upload anyway`);
+      return NextResponse.json({ error: 'Bucket media tidak tersedia atau tidak dapat dikonfigurasi' }, { status: 503 });
     }
 
     const timestamp = Date.now();

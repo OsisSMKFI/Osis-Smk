@@ -15,6 +15,7 @@ import {
 
 export const metadata = STATIC_METADATA.home;
 export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 const HERO_KEYS = [
   'home_hero_title',
@@ -59,28 +60,22 @@ function pickKeys(map: Record<string, string>, keys: readonly string[]): Record<
 }
 
 export default async function Home() {
-  let pageContent: Record<string, string> = {};
-  let posts: any[] = [];
-  let announcements: any[] = [];
-  let polls: any[] = [];
-
-  try {
-    const [content, postData, announcementData, pollData] = await Promise.all([
-      getPublicPageContent(),
-      getPublicPosts(3),
-      getPublicAnnouncements(5),
-      getPublicPolls(30),
-    ]);
-    pageContent = content;
-    posts = postData;
-    announcements = announcementData;
-    polls = pollData;
-  } catch {
-    // ISR soft-fail: render with client fallbacks
-  }
+  const results = await Promise.allSettled([
+    getPublicPageContent(),
+    getPublicPosts(3),
+    getPublicAnnouncements(5),
+    getPublicPolls(30),
+  ]);
+  const [contentResult, postsResult, announcementsResult, pollsResult] = results;
+  const pageContent = contentResult.status === 'fulfilled' ? contentResult.value : {};
+  const posts = postsResult.status === 'fulfilled' ? postsResult.value : [];
+  const announcements = announcementsResult.status === 'fulfilled' ? announcementsResult.value : [];
+  const polls = pollsResult.status === 'fulfilled' ? pollsResult.value : [];
+  const initialLoadFailed = results.some((result) => result.status === 'rejected');
 
   return (
     <HomePageDataProvider
+      initialLoadFailed={initialLoadFailed}
       initial={{
         posts: posts as any,
         announcements: announcements as any,

@@ -1,12 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import path from 'path';
 import { auth } from '@/lib/auth';
 import { fetchUserRole } from '@/lib/supabase/server';
-import { exec } from 'child_process';
-import { promisify } from 'util';
-import { execOnDevServer, isProduction, hasDevServer } from '@/lib/dev-server-client';
-
-const execAsync = promisify(exec);
+import { execOnDevServer, hasDevServer } from '@/lib/dev-server-client';
 
 /**
  * 🖥️ TERMINAL API - Execute commands from AI Design Studio
@@ -92,70 +87,18 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ success: false, error: check.reason }, { status: 403 });
         }
 
-        const workspaceRoot = process.cwd();
-        const workingDir = cwd ? path.resolve(workspaceRoot, cwd) : workspaceRoot;
-        const relativeDir = path.relative(workspaceRoot, workingDir);
-        if (relativeDir.startsWith('..') || path.isAbsolute(relativeDir)) {
+        if (cwd !== undefined && (typeof cwd !== 'string' || cwd.startsWith('/') || cwd.split(/[\\/]/).includes('..') || /[\0\r\n]/.test(cwd))) {
             return NextResponse.json({ success: false, error: 'Direktori kerja tidak valid' }, { status: 400 });
         }
-
-        // ═══════════════════════════════════════════════════════════════════
-        // 🌐 PRODUCTION MODE: Forward to Dev Server
-        // ═══════════════════════════════════════════════════════════════════
-        if (isProduction) {
-            if (!hasDevServer) {
-                return NextResponse.json({
-                    success: false,
-                    error: '⚠️ Terminal commands require Dev Server.\n\nDev Server belum dikonfigurasi.\n\n💡 Setup Dev Server:\n1. Deploy dev-server/ ke Railway\n2. Set DEV_SERVER_URL dan DEV_SERVER_TOKEN di Vercel',
-                    isProduction: true,
-                    hint: 'Run commands locally, or setup Dev Server'
-                }, { status: 200 });
-            }
-            
-            console.log(`[Terminal API] Forwarding to Dev Server`);
-            const result = await execOnDevServer(command, relativeDir || undefined);
-            return NextResponse.json(result);
-        }
-        
-        // ═══════════════════════════════════════════════════════════════════
-        // 💻 LOCAL MODE: Execute directly
-        // ═══════════════════════════════════════════════════════════════════
-        
-        console.log(`[Terminal API] Executing: ${command}`);
-        console.log(`[Terminal API] Working dir: ${workingDir}`);
-        
-        try {
-            const { stdout, stderr } = await execAsync(command, {
-                cwd: workingDir,
-                timeout: 120000, // 2 minute timeout
-                maxBuffer: 1024 * 1024 * 10, // 10MB buffer
-                env: { ...process.env, FORCE_COLOR: '0' }
-            });
-            
-            console.log(`[Terminal API] Success`);
-            
-            return NextResponse.json({
-                success: true,
-                command,
-                output: stdout || stderr,
-                stdout,
-                stderr,
-                cwd: workingDir
-            });
-            
-        } catch (execError: any) {
-            console.error(`[Terminal API] Exec error:`, execError.message);
-            
+        if (!hasDevServer) {
             return NextResponse.json({
                 success: false,
-                command,
-                error: execError.message,
-                stdout: execError.stdout || '',
-                stderr: execError.stderr || '',
-                code: execError.code,
-                killed: execError.killed
-            }, { status: 200 }); // Return 200 so error can be shown to user
+                error: 'Terminal Design Studio memerlukan Dev Server. Konfigurasikan DEV_SERVER_URL dan DEV_SERVER_TOKEN.',
+            }, { status: 503 });
         }
+
+        const result = await execOnDevServer(command, cwd || undefined);
+        return NextResponse.json(result, { status: result.success ? 200 : 502 });
         
     } catch (error) {
         console.error('[Terminal API] Error:', error);

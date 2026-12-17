@@ -14,11 +14,13 @@ const HomePageContext = createContext<HomePageContextType | null>(null);
 export function HomePageDataProvider({
   children,
   initial,
+  initialLoadFailed = false,
 }: {
   children: ReactNode;
   initial?: HomePageData;
+  initialLoadFailed?: boolean;
 }) {
-  const data = useHomePageData(initial);
+  const data = useHomePageData(initial, initialLoadFailed);
 
   return (
     <HomePageContext.Provider value={data}>

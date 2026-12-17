@@ -8,6 +8,7 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
 const UPLOAD_ALLOWED_ROLES = ['super_admin', 'admin', 'osis', 'moderator', 'editor'];
+const PUBLIC_MEDIA_BUCKETS = new Set(['gallery', 'backgrounds', 'media']);
 
 async function ensureMediaBucket(supabase: any) {
   try {
@@ -30,14 +31,6 @@ async function ensureMediaBucket(supabase: any) {
     }
   } catch (e: any) {
     console.warn('[Upload] ensureMediaBucket warning:', e?.message);
-  }
-}
-
-async function ensureBucketPublic(supabase: any, bucketName: string) {
-  try {
-    await supabase.storage.updateBucket(bucketName, { public: true });
-  } catch (e) {
-    // May lack permission or bucket doesn't exist — ignore
   }
 }
 
@@ -66,6 +59,9 @@ export async function POST(request: NextRequest) {
     const file = formData.get('file') as File;
     const bucket = formData.get('bucket') as string || 'gallery';
     const folder = formData.get('folder') as string || '';
+    if (!PUBLIC_MEDIA_BUCKETS.has(bucket) || (folder && folder.split(/[\\/]/).some((part) => !part || part === '.' || part === '..'))) {
+      return NextResponse.json({ error: 'Bucket atau folder upload tidak diizinkan' }, { status: 400 });
+    }
 
     if (!file || file.size === 0) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
@@ -102,15 +98,8 @@ export async function POST(request: NextRequest) {
       await ensureMediaBucket(supabase);
     }
 
-    // Ensure target bucket is public AND supports video MIME types
-    try {
-      await supabase.storage.updateBucket(bucket, {
-        public: true,
-        allowedMimeTypes: isVideo
-          ? ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'image/*', 'application/octet-stream']
-          : undefined,
-      });
-    } catch (_) {}
+    // Only website media buckets may be public; arbitrary bucket input is blocked above.
+    await supabase.storage.updateBucket(bucket, { public: true });
 
     for (const tryBucket of targetBuckets) {
       const result = await supabase.storage.from(tryBucket).upload(filePath, fileBuffer, {
