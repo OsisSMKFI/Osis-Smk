@@ -60,15 +60,22 @@ function pickKeys(map: Record<string, string>, keys: readonly string[]): Record<
 }
 
 export default async function Home() {
-  const [pageContent, posts, announcements, polls] = await Promise.all([
+  const results = await Promise.allSettled([
     getPublicPageContent(),
     getPublicPosts(3),
     getPublicAnnouncements(5),
     getPublicPolls(30),
   ]);
+  const [contentResult, postsResult, announcementsResult, pollsResult] = results;
+  const pageContent = contentResult.status === 'fulfilled' ? contentResult.value : {};
+  const posts = postsResult.status === 'fulfilled' ? postsResult.value : [];
+  const announcements = announcementsResult.status === 'fulfilled' ? announcementsResult.value : [];
+  const polls = pollsResult.status === 'fulfilled' ? pollsResult.value : [];
+  const initialLoadFailed = results.some((result) => result.status === 'rejected');
 
   return (
     <HomePageDataProvider
+      initialLoadFailed={initialLoadFailed}
       initial={{
         posts: posts as any,
         announcements: announcements as any,

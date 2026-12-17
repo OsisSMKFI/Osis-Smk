@@ -1,12 +1,10 @@
 'use client';
 
-import { supabase } from './supabase/client';
-
 // Cache for page content
 let contentCache: Record<string, string> | null = null;
 let cacheTimestamp = 0;
-// Keep the client copy short-lived so edits from another admin session appear quickly.
-const CACHE_TTL = 5 * 1000;
+const CACHE_TTL = 60 * 1000;
+const STORAGE_KEY = 'osis:last-good:page-content:v1';
 
 // In-flight promise dedup - prevents parallel identical queries
 let inFlightPromise: Promise<Record<string, string>> | null = null;
@@ -15,6 +13,23 @@ let inFlightPromise: Promise<Record<string, string>> | null = null;
 export function invalidatePageContentCache() {
   contentCache = null;
   cacheTimestamp = 0;
+}
+
+function readStoredContent(): Record<string, string> | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) return null;
+    return parsed.data as Record<string, string>;
+  } catch {
+    return null;
+  }
+}
+
+function announceSync(status: 'ok' | 'stale', hasSnapshot: boolean) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('public-data-sync', { detail: { status, hasSnapshot } }));
 }
 
 /**
@@ -32,30 +47,49 @@ async function fetchAllContent(): Promise<Record<string, string>> {
 
   inFlightPromise = (async () => {
     try {
-      const { data, error } = await supabase
-        .from('page_content')
-        .select('page_key, content')
-        .eq('published', true)
-        .abortSignal(AbortSignal.timeout(5000));
-
-      if (error || !data) {
-        console.warn('[pageContent] Fetch error:', error?.message);
-        return contentCache || {};
+      let response: Response | null = null;
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await fetch('/api/public/page-content', {
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(7000),
+          });
+          if (response.ok) break;
+          lastError = new Error(`Page content request failed (${response.status})`);
+        } catch (error) {
+          lastError = error;
+        }
+        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
       }
 
-      const map: Record<string, string> = {};
-      data.forEach((row: any) => {
-        if (row.page_key && row.content) {
-          map[row.page_key] = row.content;
-        }
-      });
+      if (!response?.ok) throw lastError || new Error('Page content request failed');
+      const payload = await response.json();
+      const map = payload?.content;
+      if (!map || typeof map !== 'object' || Array.isArray(map)) {
+        throw new Error('Page content response is invalid');
+      }
 
       contentCache = map;
       cacheTimestamp = Date.now();
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ savedAt: cacheTimestamp, data: map }));
+      } catch {
+        // Storage may be unavailable or full; the in-memory cache still works.
+      }
+      announceSync('ok', true);
       return map;
     } catch (err) {
       console.warn('[pageContent] Exception:', err);
-      return contentCache || {};
+      const snapshot = contentCache || readStoredContent();
+      if (snapshot) {
+        contentCache = snapshot;
+        announceSync('stale', true);
+        return snapshot;
+      }
+      announceSync('stale', false);
+      return {};
     } finally {
       inFlightPromise = null;
     }

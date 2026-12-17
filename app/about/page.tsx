@@ -15,6 +15,12 @@ export const revalidate = 60;
 export const dynamic = 'force-dynamic';
 
 export default async function AboutPage() {
-    const initialDb = await getPublicPageContent();
+    let initialDb: Record<string, string> = {};
+    try {
+        initialDb = await getPublicPageContent();
+    } catch (error) {
+        // Let the client load its last known snapshot if the database is unavailable.
+        console.error('[AboutPage] Public content read failed', error);
+    }
     return <AboutPageClient initialDb={initialDb} />;
 }

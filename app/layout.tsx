@@ -11,6 +11,7 @@ import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 
 import BackgroundSync from '../components/BackgroundSync';
+import PublicDataSyncNotice from '@/components/PublicDataSyncNotice';
 import ClientRole from '../components/ClientRole';
 import DeferredMount from '../components/DeferredMount';
 import DesignThemeLoader from '../components/DesignThemeLoader';
@@ -82,6 +83,7 @@ export default function RootLayout({
         <Providers>
             <ScrollToTop />
             <ErrorMonitorInit />
+            <PublicDataSyncNotice />
               <DeferredMount>
               <BackgroundSync />
               <DesignThemeLoader />
