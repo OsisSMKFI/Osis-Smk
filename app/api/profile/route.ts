@@ -74,7 +74,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'No Induk hanya dapat diperbarui Admin. Ajukan keluhan data melalui formulir Piket.' }, { status: 403 });
     }
 
-    const { data: currentUser, error: userError } = await getSupabaseAdmin()
+    const { data: currentUser, error: userError } = await supabaseAdmin
       .from('users').select('role').eq('id', session.user.id).maybeSingle();
     if (userError || !currentUser) return NextResponse.json({ error: 'Data akun tidak ditemukan.' }, { status: 404 });
     if (currentUser.role === 'siswa' && ['name', 'nisn', 'nik', 'unit', 'kelas'].some((field) => body[field] !== undefined)) {
@@ -107,8 +107,7 @@ export async function PUT(request: NextRequest) {
 
     console.log('[profile PUT] Updating profile:', { id: session.user.id, update });
 
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
+    const { data, error } = await supabaseAdmin
       .from('users')
       .update(update)
       .eq('id', session.user.id)

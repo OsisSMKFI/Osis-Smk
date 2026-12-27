@@ -8,7 +8,7 @@ import { streamAIText, getAIGatewayStatus, type ModelName } from '@/lib/vercel/a
 import { auth } from '@/lib/auth';
 import type { CoreMessage } from 'ai';
 
-export const runtime = 'edge';
+export const runtime = 'nodejs';
 
 export async function POST(request: NextRequest) {
   try {

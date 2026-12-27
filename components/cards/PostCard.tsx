@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion, useMotionValue, useSpring } from 'framer-motion';
 import { FaCalendar, FaEye } from 'react-icons/fa';
-import { toPublicStorageUrl } from '@/lib/signedUrls';
+import { toPublicStorageUrl } from '@/lib/storageUrls';
 
 interface Author {
   name: string;
