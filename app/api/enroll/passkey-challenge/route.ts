@@ -42,11 +42,7 @@ export async function POST(request: NextRequest) {
     console.log('[Passkey Registration Challenge] Generated for user:', userId);
     
     // Store challenge in session or database (temporary)
-    const { createClient } = await import('@supabase/supabase-js');
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    const { supabaseAdmin } = await import('@/lib/supabase/server');
     
     await supabaseAdmin.from('webauthn_challenges').insert({
       user_id: userId,

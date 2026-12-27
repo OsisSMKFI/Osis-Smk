@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { requirePermission } from '@/lib/apiAuth';
-import { createClient } from '@supabase/supabase-js';
 import { ASSIGNABLE_USER_ROLES } from '@/lib/rbac';
 import { validatePassword } from '@/lib/passwordPolicy';
 export const runtime = 'nodejs';
@@ -10,27 +9,10 @@ const ALLOWED_ROLES = new Set<string>(ASSIGNABLE_USER_ROLES);
 
 export async function GET() {
   try {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-    // If service role missing, try anon fallback (read-only). Avoid hard 500 so admin UI still shows something.
-    let client: any = supabaseAdmin;
-    let usingFallback = false;
-    if (!serviceRole) {
-      if (supabaseUrl && anonKey) {
-        console.warn('[admin/users GET] Service role missing, using anon fallback');
-        client = createClient(supabaseUrl, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-        usingFallback = true;
-      } else {
-        console.error('[admin/users GET] Missing Supabase env vars (service + anon)');
-        return NextResponse.json({ error: 'Supabase configuration missing' }, { status: 500 });
-      }
-    }
     const authErr = await requirePermission('users:read');
     if (authErr) return authErr;
 
-    const { data, error } = await client
+    const { data, error } = await supabaseAdmin
       .from('users')
       .select('id, email, name, nickname, unit_sekolah, kelas, nik, nisn, no_induk, requested_role, role, photo_url, approved, rejected, rejection_reason, email_verified, is_universal, created_at, updated_at')
       .order('created_at', { ascending: false });
@@ -65,7 +47,7 @@ export async function GET() {
         last_login: null as string | null,
       }));
 
-    console.log(`[admin/users GET] Returning ${users.length} users${usingFallback ? ' (anon fallback)' : ''}`);
+    console.log(`[admin/users GET] Returning ${users.length} users`);
     // Return array directly for backward compatibility
     return NextResponse.json(users);
   } catch (e: any) {
@@ -76,9 +58,9 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
-      console.error('[admin/users POST] Missing Supabase env vars');
-      return NextResponse.json({ error: 'Supabase configuration missing' }, { status: 500 });
+    if (!process.env.NEXT_PUBLIC_NEON_DATA_API_URL || !process.env.NEON_JWT_PRIVATE_KEY) {
+      console.error('[admin/users POST] Missing Neon database env vars');
+      return NextResponse.json({ error: 'Neon database configuration missing' }, { status: 500 });
     }
     const authErr = await requirePermission('users:create');
     if (authErr) return authErr;
@@ -182,9 +164,9 @@ export async function POST(request: NextRequest) {
 // Approve or reject existing user (sets approved=true or rejected=true) - requires users:approve permission
 export async function PUT(request: NextRequest) {
   try {
-    if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
-      console.error('[admin/users PUT] Missing Supabase env vars');
-      return NextResponse.json({ error: 'Supabase configuration missing' }, { status: 500 });
+    if (!process.env.NEXT_PUBLIC_NEON_DATA_API_URL || !process.env.NEON_JWT_PRIVATE_KEY) {
+      console.error('[admin/users PUT] Missing Neon database env vars');
+      return NextResponse.json({ error: 'Neon database configuration missing' }, { status: 500 });
     }
     const authErr = await requirePermission('users:approve');
     if (authErr) return authErr;

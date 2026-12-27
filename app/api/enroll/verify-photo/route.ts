@@ -104,11 +104,7 @@ export async function POST(request: NextRequest) {
     // ============================================
     // STEP 2: GET ENROLLMENT CONFIGURATION
     // ============================================
-    const { createClient } = await import('@supabase/supabase-js');
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    const { supabaseAdmin } = await import('@/lib/supabase/server');
     
     const { data: config } = await supabaseAdmin
       .from('school_location_config')

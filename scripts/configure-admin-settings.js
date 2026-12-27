@@ -14,7 +14,7 @@
  *   --with-api-keys  Prompt for AI API keys and configure them
  */
 
-import { createClient } from '@supabase/supabase-js';
+import { createNeonClient } from './neon-client.js';
 import * as readline from 'readline';
 
 // Load environment variables from .env.local
@@ -23,16 +23,13 @@ import { resolve } from 'path';
 
 config({ path: resolve(process.cwd(), '.env.local') });
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
-  console.error('❌ Error: Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY');
+if (!(process.env.NEON_DATA_API_URL || process.env.NEXT_PUBLIC_NEON_DATA_API_URL) || !process.env.NEON_JWT_PRIVATE_KEY) {
+  console.error('❌ Error: Missing NEON_DATA_API_URL or NEON_JWT_PRIVATE_KEY');
   console.error('Set them in .env.local file');
   process.exit(1);
 }
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+const supabase = createNeonClient();
 
 // Production-ready defaults
 const DEFAULT_SETTINGS = [

@@ -270,10 +270,7 @@ export const authConfig: NextAuthConfig = {
         (token as any).sessionKey = sessionKey;
         (token as any).isUniversal = !!signInUser.isUniversal;
         (token as any).sessionAlias = signInUser.sessionAlias || null;
-        const { createClient } = await import('@supabase/supabase-js');
-        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-        if (!serviceKey) throw new Error('Session storage is not configured');
-        const sessionDb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+        const { supabaseAdmin: sessionDb } = await import('./supabase/server');
         const { error } = await sessionDb.from('app_sessions').insert({
           user_id: signInUser.id,
           session_key: sessionKey,
@@ -296,10 +293,7 @@ export const authConfig: NextAuthConfig = {
       if (!sessionKey && ((token as any)?.id || token?.sub)) (token as any).sessionInvalid = true;
       if (sessionKey && !(token as any).sessionInvalid) {
         try {
-          const { createClient } = await import('@supabase/supabase-js');
-          const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-          if (!serviceKey) throw new Error('Session storage is not configured');
-          const sessionDb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+          const { supabaseAdmin: sessionDb } = await import('./supabase/server');
           const { data: storedSession, error } = await sessionDb.from('app_sessions')
             .select('id,last_seen_at,expires_at,revoked_at')
             .eq('session_key', sessionKey).eq('user_id', (token as any).id || token?.sub).maybeSingle();
@@ -329,12 +323,7 @@ export const authConfig: NextAuthConfig = {
 
       if (userId && (trigger === 'update' || stale)) {
         try {
-          const { createClient } = await import('@supabase/supabase-js');
-          const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-          const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-          const supabase = createClient(supabaseUrl, serviceKey, {
-            auth: { persistSession: false, autoRefreshToken: false }
-          });
+          const { supabaseAdmin: supabase } = await import('./supabase/server');
 
           const { data: userData } = await supabase
             .from('users')
@@ -382,10 +371,7 @@ export const authConfig: NextAuthConfig = {
     async signOut(message) {
       const token = (message as any)?.token;
       if (token?.sessionKey) {
-        const { createClient } = await import('@supabase/supabase-js');
-        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-        if (!serviceKey) return;
-        const sessionDb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+        const { supabaseAdmin: sessionDb } = await import('./supabase/server');
         await sessionDb.from('app_sessions').update({ revoked_at: new Date().toISOString() })
           .eq('session_key', token.sessionKey).is('revoked_at', null);
       }

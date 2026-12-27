@@ -192,6 +192,7 @@ export default function UsersPage() {
   // Realtime subscription for users table (INSERT/UPDATE/DELETE)
   useEffect(() => {
     if (status !== 'authenticated') return;
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return;
     console.log('[Admin Users] Subscribing to realtime users changes');
     const channel = supabase.channel('users-admin-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, payload => {
@@ -499,7 +500,7 @@ export default function UsersPage() {
           </div>
           {fallbackMode && (
             <div className="mt-4 p-3 rounded-lg bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-200 text-sm font-medium">
-              Mode fallback: menggunakan anon key Supabase. Beberapa data sensitif mungkin tidak tampil. Tambahkan <code>SUPABASE_SERVICE_ROLE_KEY</code> untuk akses penuh.
+              Pastikan Neon Data API dan NEON_JWT_PRIVATE_KEY telah diatur di Vercel untuk memuat data pengguna.
             </div>
           )}
         </div>

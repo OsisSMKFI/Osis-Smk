@@ -1,11 +1,12 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 // Supabase Configuration
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const neonDataApiUrl = process.env.NEXT_PUBLIC_NEON_DATA_API_URL;
 
 // Supabase storage base URL for fixing incomplete URLs
-const SUPABASE_STORAGE_URL = supabaseUrl 
+const SUPABASE_STORAGE_URL = supabaseUrl
   ? `${supabaseUrl}/storage/v1/object/public/gallery`
   : 'https://mhefqwregrldvxtqqxbb.supabase.co/storage/v1/object/public/gallery';
 
@@ -34,17 +35,55 @@ function fixIncompleteUrl(url: string | null | undefined, folder: string = ''): 
   return `${SUPABASE_STORAGE_URL}/${url}`;
 }
 
-// Create Supabase client
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
+let neonClient: SupabaseClient | null = null;
+let storageClient: SupabaseClient | null = null;
+let cachedNeonToken: { value: string; expiresAt: number } | null = null;
+
+function getNeonClient(): SupabaseClient {
+  if (!neonClient) {
+    if (!neonDataApiUrl) throw new Error('NEXT_PUBLIC_NEON_DATA_API_URL is required for database queries.');
+    neonClient = createClient(neonDataApiUrl, 'neon-data-api', {
+      auth: { persistSession: false, autoRefreshToken: false },
+      accessToken: async () => {
+        if (cachedNeonToken && cachedNeonToken.expiresAt > Date.now()) return cachedNeonToken.value;
+        const response = await fetch('/api/neon/token', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Neon token request failed (${response.status}).`);
+        const result = await response.json();
+        cachedNeonToken = { value: result.token, expiresAt: Date.now() + 240_000 };
+        return result.token;
+      },
+      global: {
+        fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) }),
+      },
+    });
+  }
+  return neonClient;
+}
+
+function getStorageClient(): SupabaseClient {
+  if (!storageClient) {
+    if (!supabaseUrl || !supabaseAnonKey) {
+      throw new Error('Supabase Storage and realtime need NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.');
+    }
+    storageClient = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      global: { fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8000) }) },
+    });
+  }
+  return storageClient;
+}
+
+// Keep the existing Supabase query syntax while routing all table/RPC calls to Neon.
+// Storage and the single remaining realtime subscription still use Supabase.
+export const supabase = new Proxy({} as SupabaseClient, {
+  get(_target, prop) {
+    const client = prop === 'from' || prop === 'rpc' ? getNeonClient() : getStorageClient();
+    const value = (client as any)[prop];
+    return typeof value === 'function' ? value.bind(client) : value;
   },
-  global: {
-    // Fail fast instead of hanging on blocked/slow Supabase network
-    fetch: (url: RequestInfo | URL, init?: RequestInit) =>
-      fetch(url, { ...init, signal: AbortSignal.timeout(8000) }),
+  has(_target, prop) {
+    const client = prop === 'from' || prop === 'rpc' ? getNeonClient() : getStorageClient();
+    return prop in (client as any);
   },
 });
 

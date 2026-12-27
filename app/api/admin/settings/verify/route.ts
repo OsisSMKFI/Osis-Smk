@@ -6,17 +6,24 @@ export async function GET(request: NextRequest) {
     const authErr = await requirePermission('settings:read');
     if (authErr) return authErr;
 
-    // Verify Supabase connection
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const hasServiceKey = !!process.env.SUPABASE_SERVICE_ROLE_KEY;
+    // Verify Neon database configuration
+    const dataApiUrl = process.env.NEXT_PUBLIC_NEON_DATA_API_URL;
+    const hasSigningKey = !!process.env.NEON_JWT_PRIVATE_KEY;
+    if (!dataApiUrl || !hasSigningKey) {
+      return NextResponse.json({ success: false, neon: { connected: false, configured: false } }, { status: 503 });
+    }
+    const { supabaseAdmin } = await import('@/lib/supabase/server');
+    const { error } = await supabaseAdmin.from('users').select('id').limit(1);
 
     return NextResponse.json({
-      success: true,
-      supabase: {
-        connected: !!supabaseUrl && hasServiceKey,
-        url: supabaseUrl ? supabaseUrl.substring(0, 30) + '...' : null,
+      success: !error,
+      neon: {
+        connected: !error,
+        configured: true,
+        url: dataApiUrl ? dataApiUrl.substring(0, 42) + '...' : null,
+        error: error?.message,
       },
-    });
+    }, { status: error ? 503 : 200 });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
