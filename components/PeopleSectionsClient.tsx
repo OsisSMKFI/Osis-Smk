@@ -72,7 +72,16 @@ export default function PeopleSectionsClient({ members }: Props) {
   // Full core team list (excluding Ketua for separate section)
   const pengurusInti = members
     .filter(m => isCoreTeamRole(m.position) && !/^ketua(\s+osis)?$/i.test(m.position))
-    .sort((a,b) => a.id - b.id);
+    .sort((a, b) => {
+      const roleRank = (position: string) => {
+        const p = position.trim().toLowerCase();
+        if (p.startsWith('sekretaris')) return 0;
+        if (p.startsWith('wakil')) return 1;
+        if (p.startsWith('bendahara')) return 2;
+        return 3;
+      };
+      return roleRank(a.position) - roleRank(b.position) || a.id - b.id;
+    });
 
   // Koordinator Sekbid: section coordinators
   const koordinatorSekbid = members.filter(m => {
@@ -82,6 +91,12 @@ export default function PeopleSectionsClient({ members }: Props) {
       pos === 'koordinator sekbid' ||
       pos === 'kepala departemen'
     );
+  }).sort((a, b) => {
+    const order = (member: MemberProp) => {
+      const match = (member.department || '').match(/(\d+)/);
+      return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+    };
+    return order(a) - order(b) || a.id - b.id;
   });
 
   // Anggota Sekbid: have department but are not coordinators nor core team
@@ -252,7 +267,7 @@ export default function PeopleSectionsClient({ members }: Props) {
         </motion.div>
 
         <motion.div 
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
+          className="mx-auto grid max-w-5xl grid-cols-1 justify-items-center gap-8 md:grid-cols-3"
           variants={containerVariants}
         >
           {pengurusInti.map((member, i) => (
@@ -281,11 +296,11 @@ export default function PeopleSectionsClient({ members }: Props) {
         </motion.div>
 
         <motion.div 
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8"
+          className="mx-auto flex max-w-6xl flex-wrap justify-center gap-8"
           variants={containerVariants}
         >
           {koordinatorSekbid.map((member, i) => (
-            <motion.div key={member.id} variants={itemVariants}>
+            <motion.div key={member.id} variants={itemVariants} className="w-full sm:w-[calc(50%-1rem)] lg:w-[calc(25%-1.5rem)]">
               <InteractiveMemberCard member={member} delay={0} />
             </motion.div>
           ))}
