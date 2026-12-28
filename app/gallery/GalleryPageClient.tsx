@@ -79,7 +79,12 @@ export default function GalleryPageClient({
 
   const filteredGallery = gallery.filter(item => {
     const sekbidOk = sekbidFilter === 'all' ? true : item.sekbid_id === sekbidFilter;
-    const eventOk = eventFilter === 'all' ? true : item.event_id === eventFilter;
+    // PostgreSQL may return the foreign key as a number while the select value
+    // is always a string. Compare normalized ids so event-tagged photos remain
+    // visible when filtering to one event.
+    const eventOk = eventFilter === 'all'
+      ? true
+      : String(item.event_id ?? '') === String(eventFilter);
     return sekbidOk && eventOk;
   });
 

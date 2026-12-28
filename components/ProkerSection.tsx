@@ -175,9 +175,9 @@ export default function ProkerSection({ initialProker }: ProkerSectionProps = {}
 
           return (
             <AnimatedSection key={group.sekbid_id} delay={0.1 * idx}>
-              <div className="mb-12 sm:mb-16 last:mb-0">
+              <div className="mb-16 sm:mb-20 last:mb-0">
                 {/* Sekbid Header */}
-                <div className={`${headerBg} dark:bg-opacity-20 rounded-2xl p-4 sm:p-6 mb-6 border-l-4`} style={{ borderColor }}>
+                <div className={`${headerBg} dark:bg-opacity-20 rounded-2xl p-5 sm:p-7 mb-8 border-l-4`} style={{ borderColor }}>
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                     <div className="flex items-center gap-3 sm:gap-4">
                       {Icon && (
@@ -210,7 +210,7 @@ export default function ProkerSection({ initialProker }: ProkerSectionProps = {}
                 </div>
 
                 {/* Program Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
                   {displayPrograms.map((program) => {
                     const statusInfo =
                       STATUS_CONFIG[program.status] || STATUS_CONFIG.planned;

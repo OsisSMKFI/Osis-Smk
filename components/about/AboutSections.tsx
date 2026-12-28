@@ -26,14 +26,15 @@ interface HeroSection3DProps {
   title: string;
   subtitle: string;
   scrollText?: string;
+  foundedYear?: number;
 }
 
-export function HeroSection3D({ title, subtitle, scrollText = 'Scroll untuk menjelajahi' }: HeroSection3DProps) {
+export function HeroSection3D({ title, subtitle, scrollText = 'Scroll untuk menjelajahi', foundedYear = 2024 }: HeroSection3DProps) {
   // Enable 3D if browser supports WebGL
   const [isWebGLSupported, setIsWebGLSupported] = useState(false);
   // Defer three.js mount off the critical path — keep design, load after idle
   const [sceneReady, setSceneReady] = useState(false);
-  const [stats, setStats] = useState({ year: 2024, activeMembers: 50, departments: 6 });
+  const [stats, setStats] = useState({ year: foundedYear, activeMembers: 50, departments: 6 });
   const { scrollY } = useScroll();
   const opacity = useTransform(scrollY, [0, 400], [1, 0]);
   const scale = useTransform(scrollY, [0, 400], [1, 0.95]);
@@ -84,7 +85,7 @@ export function HeroSection3D({ title, subtitle, scrollText = 'Scroll untuk menj
         const data = await cachedGetJson<any>('/api/stats');
         const statsData = data.stats || data;
         setStats({
-          year: statsData.year || 2024,
+          year: foundedYear || statsData.year || 2024,
           activeMembers: statsData.totalMembers || statsData.activeMembers || 50,
           departments: statsData.departments || 6
         });
@@ -93,7 +94,7 @@ export function HeroSection3D({ title, subtitle, scrollText = 'Scroll untuk menj
       }
     }
     fetchStats();
-  }, []);
+  }, [foundedYear]);
 
   return (
     <section className="relative min-h-screen flex items-center justify-center overflow-hidden">
@@ -127,8 +128,8 @@ export function HeroSection3D({ title, subtitle, scrollText = 'Scroll untuk menj
         </Reveal>
 
         {/* Main Title */}
-        <h1 className="text-3xl xs:text-4xl sm:text-5xl md:text-7xl lg:text-8xl font-bold text-white mb-6 leading-tight">
-          <TextReveal text={title} className="inline-block" delay={0.3} />
+        <h1 className="mx-auto max-w-6xl text-[clamp(2.1rem,7.2vw,6rem)] font-bold text-white mb-6 leading-[1.08] text-balance break-normal">
+          <TextReveal text={title} delay={0.3} />
         </h1>
 
         {/* Subtitle */}
@@ -546,6 +547,7 @@ interface TeamSectionProps {
   onMemberClick: (member: TeamMember) => void;
   gridCols?: 2 | 3 | 4;
   colorVariant?: boolean;
+  layout?: 'grid' | 'core';
 }
 
 export function TeamSection({
@@ -557,7 +559,8 @@ export function TeamSection({
   members,
   onMemberClick,
   gridCols = 4,
-  colorVariant = false
+  colorVariant = false,
+  layout = 'grid'
 }: TeamSectionProps) {
   const gridClassName = {
     2: 'grid-cols-1 md:grid-cols-2',
@@ -618,7 +621,31 @@ export function TeamSection({
         </ScrollSection>
 
         {/* Team Grid */}
-        {members && members.length > 0 ? (
+        {members && members.length > 0 ? layout === 'core' ? (
+          <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 md:grid-cols-3 md:gap-x-10 md:gap-y-8">
+            {members.map((member, index) => {
+              const role = member.position.toLowerCase();
+              const isChair = role.includes('ketua') && !role.includes('wakil');
+              const isSecretary = role.includes('sekretaris');
+              const isTreasurer = role.includes('bendahara');
+              const isVice = role.includes('wakil');
+              const placement = isChair
+                ? 'md:col-start-2 md:row-start-1'
+                : isSecretary
+                  ? 'md:col-start-1 md:row-start-2'
+                  : isVice
+                    ? 'md:col-start-2 md:row-start-2'
+                    : isTreasurer
+                      ? 'md:col-start-3 md:row-start-2'
+                      : '';
+              return (
+                <div key={member.id} className={placement}>
+                  <TeamCard3D member={member} index={index} onClick={onMemberClick} />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
           <div className={`grid ${gridClassName} gap-8 max-w-6xl mx-auto`}>
             {members.map((member, index) => (
               <TeamCard3D

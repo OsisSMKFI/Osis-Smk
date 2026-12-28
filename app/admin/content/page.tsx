@@ -281,6 +281,11 @@ const SECTIONS: SectionConfig[] = [
         type: 'text',
       },
       {
+        key: 'about_founded_year',
+        label: 'Tahun Berdiri OSIS',
+        type: 'text',
+      },
+      {
         key: 'about_philosophy_title',
         label: 'Judul Filosofi',
         type: 'text',
@@ -694,8 +699,8 @@ const DEFAULT_CONTENT: Record<string, string> = {
   site_vision_part3: '',
   site_vision_hl3: '',
 
-  site_footer_brand: 'OSIS SMK Informatika - Raveka Sena',
-  site_footer_period: 'Raveka Sena 2025-2026',
+  site_footer_brand: 'OSIS SMK Informatika - KARSA SAMVAYA',
+  site_footer_period: 'KARSA SAMVAYA',
   site_footer_description: '"Bermanfaat bersama, bersinar selamanya" - Membangun generasi yang berakhlak mulia, cerdas, dan mandiri berdasarkan nilai-nilai Al-Qur\'an dan Hadits.',
 
   home_goals_title: 'Forum OSIS Kabupaten Bandung Barat',
@@ -731,13 +736,14 @@ const DEFAULT_CONTENT: Record<string, string> = {
     'Wujudkan impian dan cita-cita bersama OSIS SMK Informatika Fithrah Insani',
 
   about_hero_title1: 'Tentang',
-  about_hero_title2: 'RAVEKA SENA 2025-2026',
+  about_hero_title2: 'KARSA SAMVAYA',
   about_hero_subtitle1: 'Mengenal lebih dekat',
   about_hero_subtitle2: 'OSIS SMK Informatika - Raveka Sena',
   about_hero_scroll: 'Scroll untuk menjelajahi',
 
   about_story_title1: 'Cerita',
-  about_story_title2: 'Raveka Sena',
+  about_story_title2: 'KARSA SAMVAYA',
+  about_founded_year: '2024',
 
   about_philosophy_title: 'Filosofi Nama OSIS',
   about_philosophy_hl: 'Raveka Sena',
@@ -856,7 +862,7 @@ const DEFAULT_CONTENT: Record<string, string> = {
     'Jl. H. Gofur No. 10 Tanimulya, Ngamprah, Kab. Bandung Barat',
   site_phone: '(022) 87805564',
   site_email: 'osissmkinformatika2.fi@gmail.com',
-  site_copyright: 'OSIS SMK Fithrah Insani - Raveka Sena',
+  site_copyright: 'OSIS SMK Fithrah Insani - KARSA SAMVAYA',
 };
 
 /** Exact old hardcode that must not override current Raveka Sena copy. */

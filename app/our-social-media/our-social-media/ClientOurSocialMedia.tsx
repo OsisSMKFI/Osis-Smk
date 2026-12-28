@@ -408,10 +408,10 @@ const ContentPreviewCard = ({
 const ClientOurSocialMediaPage: React.FC = () => {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<'all' | 'instagram' | 'youtube' | 'tiktok' | 'spotify'>('all');
-  const { instagramPosts, youtubeVideos: fallbackYoutubeVideos, tiktokVideos, instagramStats, loading } = useSocialMediaData();
+  const { instagramPosts, youtubeVideos: fallbackYoutubeVideos, tiktokVideos, loading } = useSocialMediaData();
   
   // Auto-sync monitoring
-  const { syncStatus, isAutoSyncEnabled, syncAll } = useSocialMediaAutoSync();
+  const { syncStatus } = useSocialMediaAutoSync();
   
   // YouTube Auto-Sync: Real-time data from YouTube API
   const { 
@@ -463,10 +463,12 @@ const ClientOurSocialMediaPage: React.FC = () => {
   }, []);
 
   // YouTube Auto-Sync: Use real-time subscriber count from API if available
-  const youtubeSubscriberCount = youtubeChannel?.subscriberCount ?? config.youtube.subscribers;
+  const youtubeSubscriberCount = syncStatus.followers.youtube ?? youtubeChannel?.subscriberCount ?? config.youtube.subscribers;
   
   // Instagram Auto-Sync: Use real-time follower count from API if available
-  const instagramFollowerCount = instagramStats?.followers ?? config.instagram.followers;
+  const instagramFollowerCount = syncStatus.followers.instagram ?? config.instagram.followers;
+  const tiktokFollowerCount = syncStatus.followers.tiktok ?? config.tiktok.followers;
+  const spotifyFollowerCount = syncStatus.followers.spotify ?? config.spotify.followers;
   
   const socialPlatforms = useMemo(() => [
     {
@@ -499,7 +501,7 @@ const ClientOurSocialMediaPage: React.FC = () => {
       description: t('socialMediaPage.tiktokDesc') || 'Short videos, big moments',
       url: config.tiktok.url,
       gradient: 'from-gray-900 via-pink-600 to-cyan-400',
-      followers: config.tiktok.followers,
+      followers: tiktokFollowerCount,
       username: config.tiktok.username,
       isActive: config.tiktok.isActive
     },
@@ -509,11 +511,11 @@ const ClientOurSocialMediaPage: React.FC = () => {
       description: t('socialMediaPage.spotifyDesc') || 'Listen to our podcasts and playlists',
       url: config.spotify.url,
       gradient: 'from-green-600 to-green-500',
-      followers: config.spotify.followers,
+      followers: spotifyFollowerCount,
       username: config.spotify.username,
       isActive: config.spotify.isActive
     }
-  ].filter(p => p.isActive), [config, t, youtubeSubscriberCount, youtubeChannel, youtubeLastUpdated, instagramFollowerCount]); // Only show active platforms
+  ].filter(p => p.isActive), [config, t, youtubeSubscriberCount, youtubeChannel, youtubeLastUpdated, instagramFollowerCount, tiktokFollowerCount, spotifyFollowerCount]); // Only show active platforms
 
   const allContent = useMemo(() => {
     const items: any[] = [];
@@ -564,10 +566,10 @@ const ClientOurSocialMediaPage: React.FC = () => {
     let total = 0;
     if (config.instagram.isActive) total += instagramFollowerCount;
     if (config.youtube.isActive) total += youtubeSubscriberCount;
-    if (config.tiktok.isActive) total += config.tiktok.followers;
-    if (config.spotify.isActive) total += config.spotify.followers;
+    if (config.tiktok.isActive) total += tiktokFollowerCount;
+    if (config.spotify.isActive) total += spotifyFollowerCount;
     return total;
-  }, [config, youtubeSubscriberCount, instagramFollowerCount]);
+  }, [config, youtubeSubscriberCount, instagramFollowerCount, tiktokFollowerCount, spotifyFollowerCount]);
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 overflow-x-hidden">
@@ -736,7 +738,7 @@ const ClientOurSocialMediaPage: React.FC = () => {
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 max-w-5xl mx-auto">
             <AnimatedCounter 
-              value={config.instagram.followers} 
+              value={instagramFollowerCount}
               label="Instagram" 
               icon="fab fa-instagram"
               gradient="from-purple-500 via-pink-500 to-orange-500"
@@ -750,14 +752,14 @@ const ClientOurSocialMediaPage: React.FC = () => {
               delay={0.1}
             />
             <AnimatedCounter 
-              value={config.tiktok.followers} 
+              value={tiktokFollowerCount}
               label="TikTok" 
               icon="fab fa-tiktok"
               gradient="from-gray-700 to-gray-900"
               delay={0.2}
             />
             <AnimatedCounter 
-              value={config.spotify.followers} 
+              value={spotifyFollowerCount}
               label="Spotify" 
               icon="fab fa-spotify"
               gradient="from-green-500 to-green-600"
@@ -958,7 +960,7 @@ const ClientOurSocialMediaPage: React.FC = () => {
       </section>
 
       {/* Sync Monitor - Development Only */}
-      <SocialMediaSyncMonitor />
+      {process.env.NODE_ENV === 'development' && <SocialMediaSyncMonitor />}
     </div>
   );
 };

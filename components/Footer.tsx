@@ -7,8 +7,18 @@ import { InstagramIcon, SpotifyIcon, TiktokIcon, YoutubeIcon } from './icons/Soc
 import { useTranslation } from '@/hooks/useTranslation';
 import { useToast } from '@/contexts/ToastContext';
 import { SOCIAL_MEDIA_CONFIG } from '@/lib/socialMediaConfig';
-import { getPageContentBatch } from '@/lib/pageContent';
 import OptimizedLogo from './OptimizedLogo';
+
+const FOOTER_DEFAULTS: Record<string, string> = {
+  site_footer_brand: 'OSIS SMK Informatika - KARSA SAMVAYA',
+  site_footer_period: 'KARSA SAMVAYA',
+  site_footer_description: 'Bersama membangun OSIS yang berkarakter, inovatif, dan bermanfaat bagi seluruh warga sekolah.',
+  site_school_name: 'SMK Informatika Fithrah Insani',
+  site_address: 'Jl. H. Gofur No. 10 Tanimulya, Ngamprah, Kab. Bandung Barat',
+  site_phone: '(022) 87805564',
+  site_email: 'osissmkinformatika2.fi@gmail.com',
+  site_copyright: 'OSIS SMK Fithrah Insani - KARSA SAMVAYA',
+};
 
 const Footer: React.FC = () => {
   const { t } = useTranslation();
@@ -16,50 +26,24 @@ const Footer: React.FC = () => {
   const qrCanvasRef = useRef<HTMLCanvasElement>(null);
   const [showQR, setShowQR] = useState(false);
   const [currentUrl, setCurrentUrl] = useState('');
-  const [siteContent, setSiteContent] = useState<Record<string, string>>({});
+  const [siteContent, setSiteContent] = useState<Record<string, string>>(FOOTER_DEFAULTS);
 
   // Fetch editable content from DB (idle — never block first paint)
   useEffect(() => {
     let cancelled = false;
-    const load = () => {
-      if (cancelled) return;
-      getPageContentBatch(
-        [
-  'site_footer_brand',
-  'site_footer_period',
-  'site_footer_description',
-  'site_school_name',
-  'site_address',
-  'site_phone',
-  'site_email',
-  'site_copyright',
-],
-        {
-  site_footer_brand: 'OSIS SMK Informatika - Raveka Sena',
-  site_footer_period: 'Raveka Sena 2025-2026',
-  site_footer_description: '"Bermanfaat bersama, bersinar selamanya" - Membangun generasi yang berakhlak mulia, cerdas, dan mandiri berdasarkan nilai-nilai Al-Qur\'an dan Hadits.',
-  site_school_name: 'SMK Informatika Fithrah Insani',
-  site_address: 'Jl. H. Gofur No. 10 Tanimulya, Ngamprah, Kab. Bandung Barat',
-  site_phone: '(022) 87805564',
-  site_email: 'osissmkinformatika2.fi@gmail.com',
-  site_copyright: 'OSIS SMK Fithrah Insani - Raveka Sena',
-}
-      ).then((data) => {
-        if (!cancelled) setSiteContent(data);
-      });
+    const load = async () => {
+      try {
+        const response = await fetch('/api/public/footer-content', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Footer content request failed: ${response.status}`);
+        const data = await response.json();
+        if (!cancelled && data?.content) setSiteContent({ ...FOOTER_DEFAULTS, ...data.content });
+      } catch (error) {
+        console.warn('[Footer] Using fallback content:', error);
+      }
     };
-
-    if (typeof window.requestIdleCallback === 'function') {
-      const handle = window.requestIdleCallback(load, { timeout: 4000 });
-      return () => {
-        cancelled = true;
-        window.cancelIdleCallback(handle);
-      };
-    }
-    const timer = window.setTimeout(load, 800);
+    void load();
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
   }, []);
 
@@ -94,7 +78,7 @@ const Footer: React.FC = () => {
       try {
         await navigator.share({
           title: 'OSIS SMK Fithrah Insani',
-          text: 'Kunjungi website OSIS SMK Fithrah Insani - Raveka Sena',
+          text: 'Kunjungi website OSIS SMK Fithrah Insani - KARSA SAMVAYA',
           url: currentUrl
         });
         showToast('Link berhasil dibagikan!', 'success');
@@ -144,15 +128,15 @@ const Footer: React.FC = () => {
                 />
                 <div>
                   <h3 className="heading-secondary text-xl sm:text-2xl text-gray-800 dark:text-white">
-                    {siteContent.site_footer_brand || 'OSIS SMK Informatika - Raveka Sena'}
+                    {siteContent.site_footer_brand || FOOTER_DEFAULTS.site_footer_brand}
                   </h3>
-                  <p className="text-yellow-600 dark:text-yellow-400 font-medium text-sm sm:text-base">{siteContent.site_footer_period || 'Raveka Sena 2025-2026'}</p>
+                  <p className="text-yellow-600 dark:text-yellow-400 font-medium text-sm sm:text-base">{siteContent.site_footer_period || FOOTER_DEFAULTS.site_footer_period}</p>
                 </div>
               </div>
               
               <p className="text-gray-600 dark:text-gray-400 mb-4 sm:mb-6 max-w-md leading-relaxed text-sm sm:text-base">
                 {siteContent.site_footer_description ||
-  '"Bermanfaat bersama, bersinar selamanya" - Membangun generasi yang berakhlak mulia, cerdas, dan mandiri berdasarkan nilai-nilai Al-Qur\'an dan Hadits.'}
+  FOOTER_DEFAULTS.site_footer_description}
               </p>
 
               {/* Social Media */}
@@ -342,7 +326,7 @@ const Footer: React.FC = () => {
           <div className="border-t border-gray-300 dark:border-gray-700/50 pt-6 mt-8">
             <div className="flex flex-col sm:flex-row justify-between items-center space-y-4 sm:space-y-0 gap-4">
               <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 flex flex-col sm:flex-row items-center text-center sm:text-left">
-                <span>&copy; {new Date().getFullYear()} {siteContent.site_copyright || 'OSIS SMK Fithrah Insani - Raveka Sena'}.</span>
+                <span>&copy; {new Date().getFullYear()} {siteContent.site_copyright || FOOTER_DEFAULTS.site_copyright}.</span>
                 <span className="flex items-center mt-1 sm:mt-0 sm:ml-2">
                   {t('footer.madeWith')} <FaHeart className="text-red-400 mx-1" /> {t('footer.forEducation')}
                 </span>

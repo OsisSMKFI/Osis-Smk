@@ -456,16 +456,24 @@ export default function AboutPageClient({ initialDb }: { initialDb?: Record<stri
           sekbidId: m.sekbid_id,
         }));
 
-        const core = mapped.filter((m: any) => {
-          const pos = (m.position || '').toLowerCase();
-          return ['ketua osis', 'wakil ketua', 'sekretaris', 'bendahara'].includes(pos);
-        });
+        const coreRoleRank = (position: string) => {
+          const pos = position.trim().toLowerCase();
+          if (pos.includes('ketua') && !pos.includes('wakil')) return 0;
+          if (pos.includes('sekretaris')) return 1;
+          if (pos.includes('wakil')) return 2;
+          if (pos.includes('bendahara')) return 3;
+          return 99;
+        };
+        const core = mapped
+          .filter((m: any) => coreRoleRank(m.position) < 99)
+          .sort((a: any, b: any) => coreRoleRank(a.position) - coreRoleRank(b.position));
 
         const koordinator = mapped.filter((m: any) => {
           const pos = (m.position || '').trim().toLowerCase();
-          const hasSekbid = m.sekbidId !== null && typeof m.sekbidId === 'number' && m.sekbidId > 0;
+          const sekbidId = Number(m.sekbidId);
+          const hasSekbid = Number.isInteger(sekbidId) && sekbidId >= 1 && sekbidId <= 6;
           return hasSekbid && (pos.includes('koordinator') || pos.includes('kepala') || pos.includes('ketua sekbid'));
-        });
+        }).sort((a: any, b: any) => Number(a.sekbidId) - Number(b.sekbidId));
 
         if (mounted) {
           setCoreTeam(core);
@@ -486,9 +494,10 @@ export default function AboutPageClient({ initialDb }: { initialDb?: Record<stri
       <div className="min-h-screen bg-white dark:bg-gray-900 overflow-x-hidden scroll-smooth">
         {isClient && (
           <HeroSection3D
-            title={`${db['about_hero_title1'] || t('about.heroTitle1') || 'Tentang'} ${db['about_hero_title2'] || t('about.heroTitle2') || 'RAVEKA SENA 2025-2026'}`}
+            title={`${db['about_hero_title1'] || t('about.heroTitle1') || 'Tentang'} ${db['about_hero_title2'] || t('about.heroTitle2') || 'KARSA SAMVAYA'}`}
             subtitle={`${db['about_hero_subtitle1'] || t('about.heroSubtitle1') || 'Mengenal lebih dekat'} ${db['about_hero_subtitle2'] || t('about.heroSubtitle2') || 'OSIS SMK Informatika - Raveka Sena'}`}
             scrollText={db['about_hero_scroll'] || t('about.scrollText') || 'Scroll untuk menjelajahi'}
+            foundedYear={Number(db['about_founded_year']) || 2024}
           />
         )}
 
@@ -497,7 +506,7 @@ export default function AboutPageClient({ initialDb }: { initialDb?: Record<stri
         {isClient && (
           <StorySection
             title={db['about_story_title1'] || t('about.storyTitle1') || 'Cerita'}
-            highlightTitle={db['about_story_title2'] || t('about.storyTitle2') || 'Raveka Sena'}
+            highlightTitle={db['about_story_title2'] || t('about.storyTitle2') || 'KARSA SAMVAYA'}
             philosophyTitle={db['about_philosophy_title'] || t('about.philosophyTitle') || 'Filosofi Nama OSIS'}
             philosophyHighlight={db['about_philosophy_hl'] || t('about.philosophyHighlight') || 'Raveka Sena'}
             philosophyContent={{
@@ -537,6 +546,7 @@ export default function AboutPageClient({ initialDb }: { initialDb?: Record<stri
             members={coreTeam || []}
             onMemberClick={openModal}
             gridCols={4}
+            layout="core"
           />
         )}
 

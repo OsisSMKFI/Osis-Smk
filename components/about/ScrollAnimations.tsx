@@ -55,20 +55,22 @@ export function TextReveal({ text, className = '', delay = 0, staggerDelay = 0.0
   return (
     <motion.span
       ref={ref}
-      className={`inline-block ${className}`}
+      className={`inline ${className}`}
       variants={containerVariants}
       initial="hidden"
       animate={isInView ? 'visible' : 'hidden'}
       style={{ perspective: '1000px' }}
     >
-      {text.split('').map((char, index) => (
+      {text.split('').map((char, index) => char === ' ' ? (
+        <span key={index} aria-hidden="true"> </span>
+      ) : (
         <motion.span
           key={index}
           variants={childVariants}
           className="inline-block"
           style={{ transformStyle: 'preserve-3d' }}
         >
-          {char === ' ' ? '\u00A0' : char}
+          {char}
         </motion.span>
       ))}
     </motion.span>

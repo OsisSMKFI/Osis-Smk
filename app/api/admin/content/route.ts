@@ -127,7 +127,7 @@ export async function PUT(request: NextRequest) {
           if (item.id) {
             const { error } = await supabaseAdmin
               .from('page_content')
-              .update({ content: item.content ?? '', updated_at: now })
+              .update({ content: item.content ?? '', published: true, updated_at: now })
               .eq('id', item.id);
             if (error) errors.push(`${item.page_key || item.id}: ${error.message}`);
             else updated++;
@@ -146,7 +146,7 @@ export async function PUT(request: NextRequest) {
               // Unique conflict → update instead
               const { error: updErr } = await supabaseAdmin
                 .from('page_content')
-                .update({ content: item.content ?? '', title: item.title, category: item.category, updated_at: now })
+                .update({ content: item.content ?? '', title: item.title, category: item.category, published: true, updated_at: now })
                 .eq('page_key', item.page_key);
               if (updErr) errors.push(`${item.page_key}: ${updErr.message}`);
               else updated++;

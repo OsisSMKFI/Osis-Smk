@@ -29,21 +29,7 @@ export const SocialMediaSyncMonitor: React.FC<SyncMonitorProps> = ({
     return `${Math.floor(hours / 24)}d ago`;
   };
 
-  const getStatusColor = (status: 'success' | 'error' | 'syncing') => {
-    switch (status) {
-      case 'success': return 'text-green-500';
-      case 'error': return 'text-red-500';
-      case 'syncing': return 'text-yellow-500 animate-pulse';
-      default: return 'text-gray-500';
-    }
-  };
-
-  const getPlatformStatus = (platform: 'instagram' | 'youtube') => {
-    const status = syncStatus[platform];
-    if (status.isSyncing) return 'syncing';
-    if (status.error) return 'error';
-    return 'success';
-  };
+  const countLabel = (count: number | null) => count === null ? 'Manual' : count.toLocaleString();
 
   return (
     <motion.div
@@ -70,12 +56,9 @@ export const SocialMediaSyncMonitor: React.FC<SyncMonitorProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <span className="text-gray-400">
-              {syncStatus.instagram.followers} followers
+              {countLabel(syncStatus.followers.instagram)} followers
             </span>
-            <span className={`text-xs ${getStatusColor(getPlatformStatus('instagram'))}`}>
-              {syncStatus.instagram.isSyncing ? 'Syncing...' : 
-               syncStatus.instagram.error ? 'Error' : '✓'}
-            </span>
+            <span className="text-xs text-gray-400">{syncStatus.isSyncing ? 'Syncing…' : '✓'}</span>
           </div>
         </div>
 
@@ -87,12 +70,9 @@ export const SocialMediaSyncMonitor: React.FC<SyncMonitorProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <span className="text-gray-400">
-              {syncStatus.youtube.videos} videos
+              {countLabel(syncStatus.followers.youtube)} subscribers
             </span>
-            <span className={`text-xs ${getStatusColor(getPlatformStatus('youtube'))}`}>
-              {syncStatus.youtube.isSyncing ? 'Syncing...' : 
-               syncStatus.youtube.error ? 'Error' : '✓'}
-            </span>
+            <span className="text-xs text-gray-400">{syncStatus.isSyncing ? 'Syncing…' : '✓'}</span>
           </div>
         </div>
       </div>
@@ -102,7 +82,7 @@ export const SocialMediaSyncMonitor: React.FC<SyncMonitorProps> = ({
         <div className="flex justify-between text-xs">
           <span className="text-gray-400">Last sync:</span>
           <span className="text-gray-300">
-            {formatTimeAgo(syncStatus.instagram.lastSync)}
+            {formatTimeAgo(syncStatus.lastSync)}
           </span>
         </div>
       </div>
@@ -116,14 +96,9 @@ export const SocialMediaSyncMonitor: React.FC<SyncMonitorProps> = ({
       </button>
 
       {/* Error Display */}
-      {(syncStatus.instagram.error || syncStatus.youtube.error) && (
+      {syncStatus.error && (
         <div className="mt-2 p-2 bg-red-900/50 rounded text-xs text-red-300">
-          {syncStatus.instagram.error && (
-            <div>IG: {syncStatus.instagram.error}</div>
-          )}
-          {syncStatus.youtube.error && (
-            <div>YT: {syncStatus.youtube.error}</div>
-          )}
+          {syncStatus.error}
         </div>
       )}
     </motion.div>

@@ -1,177 +1,87 @@
-// lib/hooks/useSocialMediaAutoSync.ts
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { fetchInstagramStats, fetchInstagramPosts } from '../api/instagram';
-import { fetchYouTubeVideos } from '../api/youtube';
+import { useCallback, useEffect, useState } from 'react';
+
+interface FollowerCounts {
+  instagram: number | null;
+  youtube: number | null;
+  tiktok: number | null;
+  spotify: number | null;
+}
 
 interface SyncStatus {
-  instagram: {
-    lastSync: Date | null;
-    followers: number;
-    posts: number;
-    error: string | null;
-    isSyncing: boolean;
-  };
-  youtube: {
-    lastSync: Date | null;
-    subscribers: number;
-    videos: number;
-    error: string | null;
-    isSyncing: boolean;
-  };
+  followers: FollowerCounts;
+  lastSync: Date | null;
+  error: string | null;
+  isSyncing: boolean;
 }
+
+const EMPTY_COUNTS: FollowerCounts = {
+  instagram: null,
+  youtube: null,
+  tiktok: null,
+  spotify: null,
+};
 
 export function useSocialMediaAutoSync() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
-    instagram: {
-      lastSync: null,
-      followers: 0,
-      posts: 0,
-      error: null,
-      isSyncing: false
-    },
-    youtube: {
-      lastSync: null,
-      subscribers: 0,
-      videos: 0,
-      error: null,
-      isSyncing: false
-    }
+    followers: EMPTY_COUNTS,
+    lastSync: null,
+    error: null,
+    isSyncing: false,
   });
-
   const [isAutoSyncEnabled, setIsAutoSyncEnabled] = useState(true);
 
-  // Sync Instagram data
-  const syncInstagram = useCallback(async () => {
-    if (!process.env.NEXT_PUBLIC_INSTAGRAM_ACCESS_TOKEN) return;
-
-    setSyncStatus(prev => ({
-      ...prev,
-      instagram: { ...prev.instagram, isSyncing: true, error: null }
-    }));
-
-    try {
-      const [stats, posts] = await Promise.all([
-        fetchInstagramStats(),
-        fetchInstagramPosts(12)
-      ]);
-
-      setSyncStatus(prev => ({
-        ...prev,
-        instagram: {
-          lastSync: new Date(),
-          followers: stats.followers,
-          posts: posts.length,
-          error: null,
-          isSyncing: false
-        }
-      }));
-
-      console.log('✅ Instagram sync successful:', { 
-        followers: stats.followers, 
-        posts: posts.length 
-      });
-
-    } catch (error) {
-      console.error('❌ Instagram sync failed:', error);
-      setSyncStatus(prev => ({
-        ...prev,
-        instagram: {
-          ...prev.instagram,
-          error: error instanceof Error ? error.message : 'Unknown error',
-          isSyncing: false
-        }
-      }));
-    }
-  }, []);
-
-  // Sync YouTube data
-  const syncYouTube = useCallback(async () => {
-    if (!process.env.NEXT_PUBLIC_YOUTUBE_API_KEY) return;
-
-    setSyncStatus(prev => ({
-      ...prev,
-      youtube: { ...prev.youtube, isSyncing: true, error: null }
-    }));
-
-    try {
-      const videos = await fetchYouTubeVideos(12);
-
-      setSyncStatus(prev => ({
-        ...prev,
-        youtube: {
-          lastSync: new Date(),
-          subscribers: 0, // YouTube stats handled by separate hook
-          videos: videos.length,
-          error: null,
-          isSyncing: false
-        }
-      }));
-
-      console.log('✅ YouTube sync successful:', { videos: videos.length });
-
-    } catch (error) {
-      console.error('❌ YouTube sync failed:', error);
-      setSyncStatus(prev => ({
-        ...prev,
-        youtube: {
-          ...prev.youtube,
-          error: error instanceof Error ? error.message : 'Unknown error',
-          isSyncing: false
-        }
-      }));
-    }
-  }, []);
-
-  // Manual sync all platforms
   const syncAll = useCallback(async () => {
-    console.log('🔄 Starting manual sync of all platforms...');
-    await Promise.all([
-      syncInstagram(),
-      syncYouTube()
-    ]);
-    console.log('✅ Manual sync completed');
-  }, [syncInstagram, syncYouTube]);
+    setSyncStatus((previous) => ({ ...previous, isSyncing: true, error: null }));
+    try {
+      const response = await fetch('/api/social-media/stats', { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Social media stats request failed: ${response.status}`);
+      const data = await response.json();
+      const received = data?.followers || {};
+      setSyncStatus({
+        followers: {
+          instagram: typeof received.instagram === 'number' ? received.instagram : null,
+          youtube: typeof received.youtube === 'number' ? received.youtube : null,
+          tiktok: typeof received.tiktok === 'number' ? received.tiktok : null,
+          spotify: typeof received.spotify === 'number' ? received.spotify : null,
+        },
+        lastSync: data?.updatedAt ? new Date(data.updatedAt) : new Date(),
+        error: null,
+        isSyncing: false,
+      });
+    } catch (error) {
+      setSyncStatus((previous) => ({
+        ...previous,
+        error: error instanceof Error ? error.message : 'Gagal mengambil statistik media sosial',
+        isSyncing: false,
+      }));
+    }
+  }, []);
 
-  // Auto-sync on mount and interval
   useEffect(() => {
     if (!isAutoSyncEnabled) return;
-
-    // Initial sync
-    syncAll();
-
-    // Auto-sync every 30 minutes
-    const interval = setInterval(syncAll, 30 * 60 * 1000);
-
-    return () => clearInterval(interval);
+    void syncAll();
+    const interval = window.setInterval(() => void syncAll(), 30 * 60 * 1000);
+    return () => window.clearInterval(interval);
   }, [isAutoSyncEnabled, syncAll]);
 
-  // Sync on window focus (user returns to tab)
   useEffect(() => {
-    const handleFocus = () => {
-      if (isAutoSyncEnabled) {
-        const timeSinceLastSync = syncStatus.instagram.lastSync 
-          ? Date.now() - syncStatus.instagram.lastSync.getTime()
-          : Infinity;
-
-        // Only sync if last sync was more than 5 minutes ago
-        if (timeSinceLastSync > 5 * 60 * 1000) {
-          syncAll();
-        }
+    const onFocus = () => {
+      if (isAutoSyncEnabled && (!syncStatus.lastSync || Date.now() - syncStatus.lastSync.getTime() > 5 * 60 * 1000)) {
+        void syncAll();
       }
     };
-
-    window.addEventListener('focus', handleFocus);
-    return () => window.removeEventListener('focus', handleFocus);
-  }, [isAutoSyncEnabled, syncAll, syncStatus.instagram.lastSync]);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [isAutoSyncEnabled, syncAll, syncStatus.lastSync]);
 
   return {
     syncStatus,
     isAutoSyncEnabled,
     setIsAutoSyncEnabled,
     syncAll,
-    syncInstagram,
-    syncYouTube
+    syncInstagram: syncAll,
+    syncYouTube: syncAll,
   };
 }
