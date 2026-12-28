@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/server';
+import { generateSignedUrls } from '@/lib/signedUrls';
 
 export async function GET(request: NextRequest) {
   try {
@@ -60,9 +61,16 @@ export async function GET(request: NextRequest) {
 
     if (error) throw error;
 
+    const photoUrls = (data || []).map((row: any) => row.photo_selfie_url).filter((url: string | null) => !!url);
+    const signedPhotos = await generateSignedUrls(photoUrls, { expiresIn: 900 });
+    const responseData = (data || []).map((row: any) => ({
+      ...row,
+      photo_selfie_url: row.photo_selfie_url ? signedPhotos.get(row.photo_selfie_url)?.url || row.photo_selfie_url : row.photo_selfie_url,
+    }));
+
     return NextResponse.json({
       success: true,
-      data: data || [],
+      data: responseData,
       total: count || 0,
       limit,
       offset,

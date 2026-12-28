@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { FaUsers, FaPlus, FaEdit, FaTrash, FaTimes, FaSave, FaUserGraduate, FaFolder, FaImage, FaInstagram, FaEnvelope } from 'react-icons/fa';
 import { toast } from 'react-hot-toast';
 import ImageUploadField from '@/components/ImageUploadField';
+import { directUploadToBlob } from '@/lib/client/directUpload';
 
 interface Member {
   id: number;
@@ -116,23 +117,12 @@ export default function AdminMembersPage() {
     setUploading(true);
     setUploadProgress(0);
 
-    const formDataUpload = new FormData();
-    formDataUpload.append('file', file);
-    formDataUpload.append('bucket', 'gallery');
-    formDataUpload.append('folder', 'members');
-
     try {
-      const response = await fetch('/api/upload', {
-        method: 'POST',
-        body: formDataUpload,
+      const data = await directUploadToBlob(file, {
+        bucket: 'gallery',
+        folder: 'members',
+        onProgress: setUploadProgress,
       });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || 'Upload failed');
-      }
-
-      const data = await response.json();
       console.log('[Members] Upload response:', data);
       
       if (data.success) {

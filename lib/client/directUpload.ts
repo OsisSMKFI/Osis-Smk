@@ -1,12 +1,8 @@
-/**
- * Direct upload to Supabase Storage using signed URL
- * Bypasses Vercel's 4.5MB request body limit
- */
-
 export interface DirectUploadResult {
   success: boolean;
   url: string;
   publicUrl: string;
+  signedUrl?: string;
   path: string;
   error?: string;
 }
@@ -17,140 +13,47 @@ export interface DirectUploadOptions {
   onProgress?: (percent: number) => void;
 }
 
-/**
- * Upload file directly to Supabase using signed URL
- * Supports files up to 50MB (Supabase limit)
- */
-export async function directUploadToSupabase(
-  file: File,
-  options: DirectUploadOptions = {}
-): Promise<DirectUploadResult> {
-  const { bucket = 'gallery', folder = '', onProgress } = options;
+function safeSegment(value: string): string {
+  return value.split('/').filter((part) => part && part !== '.' && part !== '..')
+    .map((part) => part.replace(/[^a-zA-Z0-9._-]/g, '_')).join('/');
+}
 
+/** Ask the app server for a short-lived Neon S3 PUT URL, then send the file directly to Neon. */
+export async function directUploadToNeon(file: File, options: DirectUploadOptions = {}): Promise<DirectUploadResult> {
   try {
-    // Step 1: Get signed upload URL from our API
-    const signedUrlRes = await fetch('/api/upload/signed-url', {
+    const bucket = safeSegment(options.bucket || 'gallery') || 'gallery';
+    const folder = safeSegment(options.folder || '');
+    const response = await fetch('/api/upload/signed-url', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({
-        fileName: file.name,
-        bucket,
-        folder,
-        contentType: file.type,
-      }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName: file.name, bucket, folder, contentType: file.type, size: file.size }),
     });
+    const signed = await response.json().catch(() => ({}));
+    if (!response.ok || !signed.uploadUrl) throw new Error(signed.error || 'Gagal membuat URL upload Neon.');
 
-    if (!signedUrlRes.ok) {
-      const errorData = await signedUrlRes.json().catch(() => ({}));
-      throw new Error(errorData.error || `Failed to get upload URL: ${signedUrlRes.status}`);
-    }
-
-    const { signedUrl, path, publicUrl } = await signedUrlRes.json();
-
-    // Step 2: Upload directly to Supabase using signed URL
-    return new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('PUT', signedUrl, true);
+      xhr.open('PUT', signed.uploadUrl, true);
       xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-
-      if (onProgress) {
-        xhr.upload.onprogress = (event) => {
-          if (event.lengthComputable) {
-            const percent = Math.round((event.loaded / event.total) * 100);
-            onProgress(percent);
-          }
-        };
-      }
-
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve({
-            success: true,
-            url: publicUrl,
-            publicUrl,
-            path,
-          });
-        } else {
-          reject(new Error(`Upload failed: ${xhr.status}`));
-        }
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) options.onProgress?.(Math.round((event.loaded / event.total) * 100));
       };
-
-      xhr.onerror = () => {
-        reject(new Error('Network error during upload'));
-      };
-
+      xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload ke Neon gagal (${xhr.status}).`));
+      xhr.onerror = () => reject(new Error('Jaringan gagal saat upload ke Neon.'));
       xhr.send(file);
     });
-
-  } catch (error: any) {
-    return {
-      success: false,
-      url: '',
-      publicUrl: '',
-      path: '',
-      error: error.message,
-    };
+    const url = signed.publicUrl || signed.storageUrl;
+    return { success: true, url, publicUrl: signed.publicUrl || '', path: signed.path, signedUrl: signed.publicUrl };
+  } catch (error) {
+    return { success: false, url: '', publicUrl: '', path: '', error: error instanceof Error ? error.message : 'Upload gagal.' };
   }
 }
 
-/**
- * Smart upload - tries direct upload first, falls back to API route for small files
- */
-export async function smartUpload(
-  file: File,
-  options: DirectUploadOptions = {}
-): Promise<DirectUploadResult> {
-  const { bucket = 'gallery', folder = '', onProgress } = options;
-  
-  // For files > 3MB, try direct upload first (avoids Vercel 4.5MB limit)
-  const DIRECT_UPLOAD_THRESHOLD = 3 * 1024 * 1024; // 3MB
-  
-  if (file.size > DIRECT_UPLOAD_THRESHOLD) {
-    const result = await directUploadToSupabase(file, options);
-    if (result.success) return result;
-  }
-  
-  // API route fallback (works for files up to ~100MB via Supabase SDK, or Vercel Blob fallback)
-  
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('bucket', bucket);
-  formData.append('folder', folder);
+// Compatibility alias for existing upload forms.
+export const directUploadToSupabase = directUploadToNeon;
+export const directUploadToBlob = directUploadToNeon;
 
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload', true);
-    xhr.withCredentials = true;
-
-    if (onProgress) {
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) {
-          const percent = Math.round((event.loaded / event.total) * 100);
-          onProgress(percent);
-        }
-      };
-    }
-
-    xhr.onload = () => {
-      try {
-        const response = JSON.parse(xhr.responseText);
-        if (xhr.status >= 200 && xhr.status < 300 && response.success) {
-          resolve({
-            success: true,
-            url: response.url || response.publicUrl,
-            publicUrl: response.publicUrl || response.url,
-            path: response.path,
-          });
-        } else {
-          reject(new Error(response.error || `Upload failed: ${xhr.status}`));
-        }
-      } catch (e) {
-        reject(new Error(`Failed to parse response: ${xhr.status}`));
-      }
-    };
-
-    xhr.onerror = () => reject(new Error('Network error'));
-    xhr.send(formData);
-  });
+export async function smartUpload(file: File, options: DirectUploadOptions = {}): Promise<DirectUploadResult> {
+  return directUploadToNeon(file, options);
 }

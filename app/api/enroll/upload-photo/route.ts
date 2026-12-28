@@ -4,8 +4,8 @@ import { auth } from '@/lib/auth';
 import { uploadFileWithSignedUrl } from '@/lib/signedUrls';
 import { supabaseAdmin } from '@/lib/supabase/server';
 
-// Check if Vercel Blob is available
-const useVercelBlob = !!process.env.BLOB_READ_WRITE_TOKEN;
+// Use Neon Object Storage for new private biometric photos.
+const useNeonStorage = !!process.env.AWS_ACCESS_KEY_ID && !!process.env.AWS_SECRET_ACCESS_KEY;
 
 /**
  * POST /api/enroll/upload-photo
@@ -42,8 +42,8 @@ export async function POST(request: NextRequest) {
     let photoUrl: string;
     let storageType = 'supabase';
     
-    // ===== PRIMARY: Use Vercel Blob if available =====
-    if (useVercelBlob) {
+    // ===== PRIMARY: Neon Object Storage =====
+    if (useNeonStorage) {
       try {
         const { uploadFile, generateFilename } = await import('@/lib/vercel/blob');
         
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
         });
 
         photoUrl = result.url;
-        storageType = 'vercel-blob';
+        storageType = 'neon-object-storage';
         console.log('[Upload Face Anchor] ✅ Vercel Blob:', result.url.substring(0, 50) + '...');
       } catch (blobError: any) {
         console.error('[Upload Face Anchor] Vercel Blob failed, falling back to Supabase:', blobError.message);

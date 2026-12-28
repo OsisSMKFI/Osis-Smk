@@ -1,6 +1,6 @@
 # Neon database setup
 
-The Next.js app keeps its Supabase-style query calls, but `from()` and `rpc()` now use the Neon Data API. Supabase Storage remains separate for existing photos and uploads.
+The Next.js app keeps its Supabase-style query calls, but `from()` and `rpc()` now use the Neon Data API. New public photos and videos use Neon Object Storage (`gallery` and `backgrounds` buckets). Private attendance and enrollment photos use Neon’s private `attendance` bucket.
 
 ## Neon project
 
@@ -25,10 +25,13 @@ Required for the database:
 
 The `.env.local` file in the project root has a local RSA keypair and local URL values. Keep it out of Git. The matching private/public keys and production URLs are configured in Vercel project `osis-smk-pqx4`.
 
-Supabase Storage variables are still needed for upload and signed image URLs:
+Neon Object Storage is enabled on project `osis-smk`, branch `production`. Vercel project `osis-smk-pqx4` has these server-only environment variables for the branch-scoped storage credential:
 
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY` (server only)
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` is only used for the optional admin users realtime subscription.
+- `AWS_ACCESS_KEY_ID`
+- `AWS_SECRET_ACCESS_KEY`
+- `AWS_ENDPOINT_URL_S3`
+- `AWS_REGION`
+- `NEON_STORAGE_BUCKET=gallery`
 
-The database is on Neon; storage files have not been migrated.
+The database is on Neon. New uploads go to Neon Object Storage; previous Supabase URLs remain readable until a file is successfully copied and its database reference is updated.
+

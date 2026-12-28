@@ -10,6 +10,7 @@ import React, {
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { apiFetch, safeJson } from '@/lib/safeFetch';
+import { directUploadToBlob } from '@/lib/client/directUpload';
 import AdminPageShell from '@/components/admin/AdminPageShell';
 import { invalidatePageContentCache } from '@/lib/pageContent';
 import {
@@ -1823,32 +1824,12 @@ export default function AdminContentPage() {
                                       setUploadingImage(true);
 
                                       try {
-                                        const formData = new FormData();
+                                        const result = await directUploadToBlob(file, {
+                                          bucket: 'backgrounds',
+                                          folder: 'hero',
+                                        });
 
-                                        formData.append('file', file);
-                                        formData.append(
-                                          'bucket',
-                                          'backgrounds'
-                                        );
-                                        formData.append('folder', 'hero');
-
-                                        const response = await fetch(
-                                          '/api/upload',
-                                          {
-                                            method: 'POST',
-                                            body: formData,
-                                          }
-                                        );
-
-                                        const result =
-                                          await response.json();
-
-                                        if (!response.ok) {
-                                          throw new Error(
-                                            result.error ||
-                                              'Upload gambar gagal'
-                                          );
-                                        }
+                                        if (!result.success) throw new Error(result.error || 'Upload gambar gagal');
 
                                         const imageUrl =
                                           result.publicUrl || result.url;

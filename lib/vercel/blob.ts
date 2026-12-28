@@ -1,23 +1,13 @@
-/**
- * Vercel Blob Store Integration
- * Fast, globally distributed file storage
- * 
- * Use for:
- * - Image uploads
- * - Document storage
- * - Video/audio files
- * - Any static assets
- * 
- * @see https://vercel.com/docs/storage/vercel-blob
- */
-
-import { put, del, list, head, copy } from '@vercel/blob';
-
-export { put, del, list, head, copy };
-
-// ==========================================
-// Helper Types
-// ==========================================
+/** Compatibility facade: the old module name remains while files live in Neon Object Storage. */
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 export interface UploadResult {
   url: string;
@@ -34,249 +24,192 @@ export interface BlobFile {
   contentType?: string;
 }
 
-// ==========================================
-// Upload Functions
-// ==========================================
+export interface NeonUploadOptions {
+  access?: 'public';
+  contentType?: string;
+  addRandomSuffix?: boolean;
+  cacheControlMaxAge?: number;
+  bucket?: string;
+}
 
-/**
- * Upload a file to Vercel Blob Store
- */
+const DEFAULT_BUCKET = process.env.NEON_STORAGE_BUCKET || 'gallery';
+const PUBLIC_BUCKETS = new Set(['gallery', 'backgrounds']);
+
+function client(): S3Client {
+  const { AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_ENDPOINT_URL_S3, AWS_REGION } = process.env;
+  if (!AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY || !AWS_ENDPOINT_URL_S3 || !AWS_REGION) {
+    throw new Error('Neon Object Storage belum terkonfigurasi. Periksa AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_ENDPOINT_URL_S3, dan AWS_REGION.');
+  }
+  return new S3Client({
+    endpoint: AWS_ENDPOINT_URL_S3,
+    region: AWS_REGION,
+    forcePathStyle: true,
+    credentials: { accessKeyId: AWS_ACCESS_KEY_ID, secretAccessKey: AWS_SECRET_ACCESS_KEY },
+  });
+}
+
+function cleanKey(value: string): string {
+  const key = value.replace(/^\/+/, '').split('/').filter((part) => part && part !== '.' && part !== '..').join('/');
+  if (!key) throw new Error('Object key tidak valid.');
+  return key;
+}
+
+export function storageUrl(bucket: string, key: string): string {
+  const safeKey = cleanKey(key);
+  if (!PUBLIC_BUCKETS.has(bucket)) return `neon://${bucket}/${safeKey}`;
+  const endpoint = process.env.AWS_ENDPOINT_URL_S3;
+  if (!endpoint) throw new Error('AWS_ENDPOINT_URL_S3 belum terkonfigurasi.');
+  return `${endpoint.replace(/\/$/, '')}/${encodeURIComponent(bucket)}/${safeKey.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+export function parseNeonStorageUrl(value: string): { bucket: string; key: string } | null {
+  if (!value.startsWith('neon://')) return null;
+  const [, bucket, ...parts] = value.slice('neon://'.length).split('/');
+  if (!bucket || !parts.length) return null;
+  return { bucket, key: decodeURIComponent(parts.join('/')) };
+}
+
+export async function getSignedStorageUrl(bucket: string, key: string, expiresIn = 3600): Promise<string> {
+  return getSignedUrl(client(), new GetObjectCommand({ Bucket: bucket, Key: cleanKey(key) }), { expiresIn });
+}
+
+export async function presignStorageUpload(bucket: string, key: string, contentType: string, expiresIn = 600): Promise<string> {
+  return getSignedUrl(client(), new PutObjectCommand({ Bucket: bucket, Key: cleanKey(key), ContentType: contentType }), { expiresIn });
+}
+
 export async function uploadFile(
   filename: string,
   data: Buffer | Blob | ArrayBuffer | string | ReadableStream,
-  options?: {
-    access?: 'public';
-    contentType?: string;
-    addRandomSuffix?: boolean;
-    cacheControlMaxAge?: number;
-  }
+  options?: NeonUploadOptions,
 ): Promise<UploadResult> {
-  const { url, pathname, contentType, contentDisposition } = await put(filename, data, {
-    access: options?.access || 'public',
-    contentType: options?.contentType,
-    addRandomSuffix: options?.addRandomSuffix ?? true,
-    cacheControlMaxAge: options?.cacheControlMaxAge,
-  });
-
-  return { url, pathname, contentType, contentDisposition };
-}
-
-/**
- * Upload an image with automatic optimization
- */
-export async function uploadImage(
-  filename: string,
-  imageData: Buffer | Blob | ArrayBuffer,
-  options?: {
-    folder?: string;
-    contentType?: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
-  }
-): Promise<UploadResult> {
-  const folder = options?.folder || 'images';
-  const pathname = `${folder}/${filename}`;
-  
-  return uploadFile(pathname, imageData, {
-    access: 'public',
-    contentType: options?.contentType || 'image/jpeg',
-    addRandomSuffix: true,
-  });
-}
-
-/**
- * Upload a document (PDF, DOC, etc.)
- */
-export async function uploadDocument(
-  filename: string,
-  data: Buffer | Blob | ArrayBuffer,
-  contentType?: string
-): Promise<UploadResult> {
-  const pathname = `documents/${filename}`;
-  
-  return uploadFile(pathname, data, {
-    access: 'public',
-    contentType: contentType || 'application/pdf',
-    addRandomSuffix: true,
-  });
-}
-
-/**
- * Upload a video file
- */
-export async function uploadVideo(
-  filename: string,
-  data: Buffer | Blob | ArrayBuffer | ReadableStream,
-  contentType?: string
-): Promise<UploadResult> {
-  const pathname = `videos/${filename}`;
-  
-  return uploadFile(pathname, data, {
-    access: 'public',
-    contentType: contentType || 'video/mp4',
-    addRandomSuffix: true,
-    cacheControlMaxAge: 31536000, // 1 year cache for videos
-  });
-}
-
-// ==========================================
-// Management Functions
-// ==========================================
-
-/**
- * Delete a file from Blob Store
- */
-export async function deleteFile(url: string): Promise<void> {
-  await del(url);
-}
-
-/**
- * Delete multiple files
- */
-export async function deleteFiles(urls: string[]): Promise<void> {
-  await Promise.all(urls.map(url => del(url)));
-}
-
-/**
- * List files in a folder
- */
-export async function listFiles(options?: {
-  prefix?: string;
-  limit?: number;
-  cursor?: string;
-}): Promise<{ blobs: BlobFile[]; cursor?: string; hasMore: boolean }> {
-  const result = await list({
-    prefix: options?.prefix,
-    limit: options?.limit || 1000,
-    cursor: options?.cursor,
-  });
-
-  const blobs: BlobFile[] = result.blobs.map(blob => ({
-    url: blob.url,
-    pathname: blob.pathname,
-    size: blob.size,
-    uploadedAt: blob.uploadedAt,
+  const key = cleanKey(filename);
+  const lowerKey = key.toLowerCase();
+  const inferredBucket = lowerKey.startsWith('attendance/') || lowerKey.includes('/attendance/') || lowerKey.startsWith('enrollment/') || lowerKey.includes('/enrollment/')
+    ? 'attendance'
+    : lowerKey.includes('/users/profiles/') || lowerKey.includes('/users/avatars/')
+      ? 'avatars'
+      : DEFAULT_BUCKET;
+  const bucket = options?.bucket || inferredBucket;
+  let body: Buffer | Uint8Array | string | ReadableStream;
+  if (data instanceof Blob) body = Buffer.from(await data.arrayBuffer());
+  else if (data instanceof ArrayBuffer) body = Buffer.from(data);
+  else body = data as Buffer | Uint8Array | string | ReadableStream;
+  const contentType = options?.contentType || 'application/octet-stream';
+  await client().send(new PutObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    Body: body,
+    ContentType: contentType,
+    CacheControl: options?.cacheControlMaxAge ? `public, max-age=${options.cacheControlMaxAge}` : 'public, max-age=86400',
   }));
-
   return {
-    blobs,
-    cursor: result.cursor,
-    hasMore: result.hasMore,
+    url: storageUrl(bucket, key),
+    pathname: key,
+    contentType,
+    contentDisposition: 'inline',
   };
 }
 
-/**
- * Get file metadata
- */
+export async function uploadImage(filename: string, data: Buffer | Blob | ArrayBuffer, options?: { folder?: string; contentType?: string; bucket?: string }) {
+  const key = `${options?.folder || 'images'}/${filename}`;
+  return uploadFile(key, data, { bucket: options?.bucket, contentType: options?.contentType || 'image/jpeg' });
+}
+
+export async function uploadDocument(filename: string, data: Buffer | Blob | ArrayBuffer, contentType = 'application/pdf') {
+  return uploadFile(`documents/${filename}`, data, { contentType });
+}
+
+export async function uploadVideo(filename: string, data: Buffer | Blob | ArrayBuffer | ReadableStream, contentType = 'video/mp4') {
+  return uploadFile(`videos/${filename}`, data, { contentType, cacheControlMaxAge: 31536000 });
+}
+
+function fromUrl(url: string, fallbackBucket = DEFAULT_BUCKET): { bucket: string; key: string } {
+  const neon = parseNeonStorageUrl(url);
+  if (neon) return neon;
+  try {
+    const parsed = new URL(url);
+    const endpoint = process.env.AWS_ENDPOINT_URL_S3?.replace(/\/$/, '');
+    if (endpoint && parsed.origin === new URL(endpoint).origin) {
+      const parts = parsed.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+      const bucket = parts.shift();
+      if (bucket && parts.length) return { bucket, key: parts.join('/') };
+    }
+  } catch {}
+  return { bucket: fallbackBucket, key: cleanKey(url) };
+}
+
+export async function deleteFile(url: string): Promise<void> {
+  const { bucket, key } = fromUrl(url);
+  await client().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+}
+
+export async function deleteFiles(urls: string[]): Promise<void> {
+  await Promise.all(urls.map(deleteFile));
+}
+
+export async function listFiles(options?: { prefix?: string; limit?: number; cursor?: string; bucket?: string }) {
+  const bucket = options?.bucket || DEFAULT_BUCKET;
+  const result = await client().send(new ListObjectsV2Command({
+    Bucket: bucket,
+    Prefix: options?.prefix,
+    MaxKeys: Math.min(options?.limit || 1000, 1000),
+    ContinuationToken: options?.cursor,
+  }));
+  const blobs: BlobFile[] = (result.Contents || []).map((object) => ({
+    url: storageUrl(bucket, object.Key || ''),
+    pathname: object.Key || '',
+    size: object.Size || 0,
+    uploadedAt: object.LastModified || new Date(0),
+  }));
+  return { blobs, cursor: result.NextContinuationToken, hasMore: !!result.IsTruncated };
+}
+
 export async function getFileInfo(url: string): Promise<BlobFile | null> {
   try {
-    const info = await head(url);
-    return {
-      url: info.url,
-      pathname: info.pathname,
-      size: info.size,
-      uploadedAt: info.uploadedAt,
-      contentType: info.contentType,
-    };
-  } catch {
-    return null;
-  }
+    const { bucket, key } = fromUrl(url);
+    const info = await client().send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    return { url: storageUrl(bucket, key), pathname: key, size: info.ContentLength || 0, uploadedAt: info.LastModified || new Date(0), contentType: info.ContentType };
+  } catch { return null; }
 }
 
-/**
- * Copy a file to a new location
- */
-export async function copyFile(
-  sourceUrl: string,
-  destinationPathname: string
-): Promise<UploadResult> {
-  const result = await copy(sourceUrl, destinationPathname, {
-    access: 'public',
-  });
-
-  return {
-    url: result.url,
-    pathname: result.pathname,
-    contentType: result.contentType,
-    contentDisposition: result.contentDisposition,
-  };
+export async function copyFile(sourceUrl: string, destinationPathname: string): Promise<UploadResult> {
+  const source = fromUrl(sourceUrl);
+  const head = await client().send(new HeadObjectCommand({ Bucket: source.bucket, Key: source.key }));
+  const response = await client().send(new GetObjectCommand({ Bucket: source.bucket, Key: source.key }));
+  const bytes = await response.Body?.transformToByteArray();
+  if (!bytes) throw new Error('Objek sumber kosong atau tidak dapat dibaca.');
+  return uploadFile(destinationPathname, Buffer.from(bytes), { contentType: head.ContentType });
 }
 
-// ==========================================
-// Folder Operations
-// ==========================================
-
-/**
- * List all files in a folder
- */
 export async function listFolder(folderPath: string): Promise<BlobFile[]> {
-  const allBlobs: BlobFile[] = [];
-  let cursor: string | undefined;
-  
-  do {
-    const result = await listFiles({ prefix: folderPath, cursor });
-    allBlobs.push(...result.blobs);
-    cursor = result.cursor;
-  } while (cursor);
-
-  return allBlobs;
+  const result = await listFiles({ prefix: folderPath });
+  return result.blobs;
 }
 
-/**
- * Delete all files in a folder
- */
 export async function deleteFolder(folderPath: string): Promise<number> {
   const files = await listFolder(folderPath);
-  await deleteFiles(files.map(f => f.url));
+  await deleteFiles(files.map((file) => file.url));
   return files.length;
 }
 
-/**
- * Get total size of files in a folder
- */
 export async function getFolderSize(folderPath: string): Promise<number> {
   const files = await listFolder(folderPath);
   return files.reduce((total, file) => total + file.size, 0);
 }
 
-// ==========================================
-// Utility Functions
-// ==========================================
-
-/**
- * Generate a unique filename with timestamp
- */
 export function generateFilename(originalName: string, prefix?: string): string {
   const timestamp = Date.now();
-  const random = Math.random().toString(36).substring(2, 8);
+  const random = Math.random().toString(36).slice(2, 8);
   const ext = originalName.split('.').pop() || '';
-  const baseName = originalName.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9]/g, '-');
-  
-  const parts = [prefix, baseName, timestamp, random].filter(Boolean);
-  return `${parts.join('-')}.${ext}`;
+  const base = originalName.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9]/g, '-');
+  return `${[prefix, base, timestamp, random].filter(Boolean).join('-')}.${ext}`;
 }
 
-/**
- * Check if a file exists
- */
-export async function fileExists(url: string): Promise<boolean> {
-  const info = await getFileInfo(url);
-  return info !== null;
-}
-
-/**
- * Get file extension from URL
- */
-export function getFileExtension(url: string): string {
-  const pathname = new URL(url).pathname;
-  return pathname.split('.').pop() || '';
-}
-
-/**
- * Format file size for display
- */
+export async function fileExists(url: string): Promise<boolean> { return (await getFileInfo(url)) !== null; }
+export function getFileExtension(url: string): string { return new URL(url, 'https://localhost').pathname.split('.').pop() || ''; }
 export function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const index = Math.floor(Math.log(bytes) / Math.log(1024));
+  return `${parseFloat((bytes / 1024 ** index).toFixed(2))} ${units[index]}`;
 }

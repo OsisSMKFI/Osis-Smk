@@ -1,6 +1,7 @@
 import { supabaseAdmin } from './supabase/server';
 import { getConfig } from './adminConfig';
 import { CURRENT_SUPABASE_PROJECT } from './supabase/storage';
+import { getSignedStorageUrl, parseNeonStorageUrl } from './vercel/blob';
 
 /**
  * UNIVERSAL SIGNED URL GENERATOR
@@ -92,6 +93,17 @@ export async function generateSignedUrl(
   options: SignedUrlOptions = {}
 ): Promise<{ url: string; expiresAt: Date; bucket: string } | null> {
   try {
+    const neonObject = parseNeonStorageUrl(filePath);
+    if (neonObject) {
+      const expirySeconds = options.expiresIn || 3600;
+      const url = await getSignedStorageUrl(neonObject.bucket, neonObject.key, expirySeconds);
+      return { url, expiresAt: new Date(Date.now() + expirySeconds * 1000), bucket: neonObject.bucket };
+    }
+    const endpoint = process.env.AWS_ENDPOINT_URL_S3?.replace(/\/$/, '');
+    if (endpoint && filePath.startsWith(`${endpoint}/`)) {
+      return { url: filePath, expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000), bucket: 'gallery' };
+    }
+
     // Check if signed URLs are enabled in admin settings
     const signedUrlsEnabled = await getConfig('storage_signed_urls');
     

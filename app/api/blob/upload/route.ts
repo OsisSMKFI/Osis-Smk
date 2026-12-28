@@ -96,12 +96,12 @@ function getOrganizedPath(
 
 export async function POST(request: NextRequest) {
   try {
-    // Check for BLOB token
-    if (!process.env.BLOB_READ_WRITE_TOKEN) {
-      console.error('[Blob Upload] Missing BLOB_READ_WRITE_TOKEN');
+    // Check for Neon Object Storage credentials
+    if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY || !process.env.AWS_ENDPOINT_URL_S3) {
+      console.error('[Neon Storage Upload] Missing S3 credentials');
       return NextResponse.json({
-        error: 'Storage not configured. Please add BLOB_READ_WRITE_TOKEN to environment.',
-        code: 'BLOB_NOT_CONFIGURED'
+        error: 'Neon Object Storage belum dikonfigurasi di environment.',
+        code: 'NEON_STORAGE_NOT_CONFIGURED'
       }, { status: 500 });
     }
 
@@ -172,7 +172,7 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    // Upload to Vercel Blob
+    // Upload to Neon Object Storage
     const result = await uploadFile(fullPath, buffer, {
       access: 'public',
       contentType: file.type,
@@ -180,7 +180,7 @@ export async function POST(request: NextRequest) {
       cacheControlMaxAge: isVideo ? 31536000 : 86400, // 1 year for videos, 1 day for others
     });
 
-    console.log('[Blob Upload] ✅ Success:', result.url);
+    console.log('[Neon Storage Upload] Success:', result.url);
 
     return NextResponse.json({
       success: true,

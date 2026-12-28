@@ -8,6 +8,7 @@ import { useToast } from '@/contexts/ToastContext';
 import RoleBadge from '@/components/RoleBadge';
 import Image from 'next/image';
 import dynamic from 'next/dynamic';
+import { directUploadToBlob } from '@/lib/client/directUpload';
 
 const ImageCropperModal = dynamic(() => import('@/components/ImageCropperModal'), { ssr: false });
 
@@ -102,18 +103,10 @@ export default function ProfileEditPageClient() {
     setUploading(true);
     showToast('⏳ Mengunggah foto profil…', 'info');
 
-    const fd = new FormData();
-    fd.append('file', croppedBlob, 'profile.jpg');
-    fd.append('folder', 'profile-photos');
-
     try {
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: fd,
+      const data = await directUploadToBlob(new File([croppedBlob], 'profile.jpg', { type: croppedBlob.type || 'image/jpeg' }), {
+        bucket: 'profile', folder: 'profile-photos',
       });
-
-      if (!res.ok) throw new Error('Upload failed');
-      const data = await res.json();
 
       if (data.success) {
         // Use signed URL for preview (works even if bucket is private)

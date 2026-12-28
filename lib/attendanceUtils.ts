@@ -675,7 +675,7 @@ export async function uploadAttendancePhoto(blob: Blob, userId: string): Promise
     }
 
     console.log('[Upload] ✅ Upload successful, URL:', data.url);
-    return data.url;
+    return data.storageUrl || data.url;
   } catch (error: any) {
     console.error('[Upload] ❌ Upload error:', error);
     throw error;

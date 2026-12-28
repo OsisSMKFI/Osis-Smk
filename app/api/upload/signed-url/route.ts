@@ -1,81 +1,67 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
-import { ensurePublicBucket } from '@/lib/supabase/ensureBucket';
+import { presignStorageUpload, storageUrl } from '@/lib/vercel/blob';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+export const runtime = 'nodejs';
 
-const UPLOAD_ALLOWED_ROLES = ['super_admin', 'admin', 'osis', 'moderator', 'editor'];
+const ALLOWED_ROLES = ['super_admin', 'admin', 'osis', 'moderator', 'editor'];
+const ALLOWED_TYPES = new Set([
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/svg+xml',
+  'video/mp4', 'video/webm', 'video/quicktime', 'video/ogg', 'application/pdf',
+]);
+const PUBLIC_BUCKETS = new Set(['gallery', 'backgrounds']);
+
+function clean(value: string): string {
+  return value.split('/').filter((part) => part && part !== '.' && part !== '..')
+    .map((part) => part.replace(/[^a-zA-Z0-9._-]/g, '_')).join('/');
+}
+
+function resolveBucket(requested: string): string {
+  if (requested === 'backgrounds') return 'backgrounds';
+  if (requested === 'attendance' || requested === 'enrollment') return 'attendance';
+  // Members, events, posts, gallery and profile images are public site media.
+  return 'gallery';
+}
 
 export async function POST(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const userRole = ((session.user as any).role || '').toLowerCase();
-    if (!UPLOAD_ALLOWED_ROLES.includes(userRole)) {
-      return NextResponse.json({ error: 'Forbidden', role: userRole }, { status: 403 });
-    }
-
+    if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const role = ((session.user as { role?: string }).role || '').toLowerCase();
     const body = await request.json();
-    const { fileName, bucket = 'gallery', folder = '', contentType = 'application/octet-stream' } = body;
-
-    if (!fileName) {
-      return NextResponse.json({ error: 'fileName is required' }, { status: 400 });
+    const requestedBucket = clean(String(body.bucket || 'gallery')) || 'gallery';
+    if (!ALLOWED_ROLES.includes(role) && requestedBucket !== 'profile') {
+      return NextResponse.json({ error: 'Forbidden', role }, { status: 403 });
     }
-
-    if (!supabaseUrl || !supabaseServiceKey) {
-      return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
+    const fileName = String(body.fileName || '');
+    const contentType = String(body.contentType || 'application/octet-stream').toLowerCase();
+    const size = Number(body.size || 0);
+    if (!fileName || !Number.isFinite(size) || size < 1) {
+      return NextResponse.json({ error: 'File tidak valid.' }, { status: 400 });
     }
+    if (!ALLOWED_TYPES.has(contentType)) return NextResponse.json({ error: 'Tipe file tidak didukung.' }, { status: 400 });
+    if (size > 100 * 1024 * 1024) return NextResponse.json({ error: 'Ukuran file maksimal 100 MB.' }, { status: 413 });
 
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
-
-    // Try to ensure bucket, but don't hard-fail — bucket may exist even if listing/verification fails
-    const bucketReady = await ensurePublicBucket(supabase as any, bucket);
-    if (!bucketReady) {
-      console.warn(`[signed-url] ensurePublicBucket returned false for '${bucket}', attempting upload anyway`);
-    }
-
-    const timestamp = Date.now();
-    const cleanFileName = fileName.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const filePath = folder
-      ? `${folder}/${timestamp}_${cleanFileName}`
-      : `${timestamp}_${cleanFileName}`;
-
-    // Try to create signed upload URL — may work even if ensureBucket failed
-    const { data, error } = await supabase.storage
-      .from(bucket)
-      .createSignedUploadUrl(filePath);
-
-    if (error) {
-      console.error('[signed-url] Error creating signed URL:', error);
-      return NextResponse.json({
-        error: 'Failed to create upload URL',
-        details: error.message
-      }, { status: 500 });
-    }
-
-    const { data: { publicUrl } } = supabase.storage
-      .from(bucket)
-      .getPublicUrl(filePath);
+    const bucket = resolveBucket(requestedBucket);
+    const folder = clean(String(body.folder || ''));
+    const safeName = fileName.split(/[\\/]/).pop()!.replace(/[^a-zA-Z0-9._-]/g, '_') || 'upload';
+    const path = ['uploads', requestedBucket, folder, `${Date.now()}_${safeName}`].filter(Boolean).join('/');
+    const uploadUrl = await presignStorageUpload(bucket, path, contentType, 600);
+    const isPublic = PUBLIC_BUCKETS.has(bucket);
 
     return NextResponse.json({
       success: true,
-      signedUrl: data.signedUrl,
-      token: data.token,
-      path: filePath,
-      publicUrl,
+      uploadUrl,
+      headers: { 'Content-Type': contentType },
+      path,
       bucket,
-      expiresIn: 3600,
+      storageUrl: storageUrl(bucket, path),
+      publicUrl: isPublic ? storageUrl(bucket, path) : null,
+      expiresIn: 600,
     });
-
-  } catch (error: any) {
-    console.error('[signed-url] Error:', error);
-    return NextResponse.json({
-      error: error.message || 'Internal server error'
-    }, { status: 500 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Upload gagal.';
+    console.error('[Neon signed upload]', message);
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

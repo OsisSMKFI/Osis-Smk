@@ -4,6 +4,7 @@ import { auth } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { getConfig } from '@/lib/adminConfig';
 import { getAIGatewayStatus } from '@/lib/vercel/ai-gateway';
+import { convertToSignedUrl } from '@/lib/signedUrls';
 
 interface FaceVerificationRequest {
   liveSelfieBase64?: string; // New: base64 encoded selfie
@@ -84,7 +85,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Use database reference photo (not from request)
-    const referencePhotoUrl = biometricData.reference_photo_url;
+    const storedReferencePhotoUrl = biometricData.reference_photo_url;
+    const referencePhotoUrl = storedReferencePhotoUrl.startsWith('neon://')
+      ? (await convertToSignedUrl(storedReferencePhotoUrl, { expiresIn: 900 }))?.url || storedReferencePhotoUrl
+      : storedReferencePhotoUrl;
     
     console.log('[AI Face Verification] Photos:', {
       current: body.liveSelfieBase64 ? 'base64 (' + (body.liveSelfieBase64.length / 1024).toFixed(2) + 'KB)' : body.currentPhotoUrl?.substring(0, 50) + '...',
